@@ -414,9 +414,9 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
             : activeMedia != null && _canEdit(activeMedia.createdBy);
         final selectedOnScreen = selectionScreen != null &&
             selectionScreen.dx < view.width &&
-            selectionScreen.dy < view.height &&
+            selectionScreen!.dy < view.height &&
             selectionScreen.dx > -300 &&
-            selectionScreen.dy + selectedHeight > 0;
+            selectionScreen!.dy + selectedHeight > 0;
 
         return Listener(
           onPointerSignal: (signal) {
@@ -478,10 +478,16 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                   child: SizedBox(
                     width: 220 * camera.zoom,
                     height: 184 * camera.zoom,
-                    child: Transform.scale(
+                    child: OverflowBox(
                       alignment: Alignment.topLeft,
-                      scale: camera.zoom,
-                      child: GestureDetector(
+                      minWidth: 220,
+                      maxWidth: 220,
+                      minHeight: 184,
+                      maxHeight: 184,
+                      child: Transform.scale(
+                        alignment: Alignment.topLeft,
+                        scale: camera.zoom,
+                        child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onTap: () => _selectSticker('n:${note.id}'),
                         child: WidgetStickyNote(
@@ -497,6 +503,7 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                         ),
                       ),
                     ),
+                    ),
                   ),
                 ),
               for (final item in mediaOnScreen)
@@ -507,10 +514,16 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                   child: SizedBox(
                     width: item.width * camera.zoom,
                     height: item.height * camera.zoom,
-                    child: Transform.scale(
+                    child: OverflowBox(
                       alignment: Alignment.topLeft,
-                      scale: camera.zoom,
-                      child: _BoardMediaSticker(
+                      minWidth: item.width,
+                      maxWidth: item.width,
+                      minHeight: item.height,
+                      maxHeight: item.height,
+                      child: Transform.scale(
+                        alignment: Alignment.topLeft,
+                        scale: camera.zoom,
+                        child: _BoardMediaSticker(
                         item: item,
                         selected: _selectedEndpoint == 'm:${item.id}',
                         canEdit: !_connectMode && _canEdit(item.createdBy),
@@ -518,6 +531,7 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                         onDrag: (delta) => _dragMedia(item, delta),
                         onDragEnd: () => _finishMedia(item),
                       ),
+                    ),
                     ),
                   ),
                 ),
@@ -529,9 +543,9 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                     8.0,
                     (view.width - 198).clamp(8.0, double.infinity).toDouble(),
                   ).toDouble(),
-                  top: (selectionScreen.dy >= 56
-                          ? selectionScreen.dy - 51
-                          : selectionScreen.dy + selectedHeight + 7)
+                  top: (selectionScreen!.dy >= 56
+                          ? selectionScreen!.dy - 51
+                          : selectionScreen!.dy + selectedHeight + 7)
                       .clamp(
                         8.0,
                         (view.height - 51).clamp(8.0, double.infinity).toDouble(),
