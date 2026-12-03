@@ -48,8 +48,12 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
 
   void _showError(Object error) {
     if (!mounted) return;
+    final uploadIssue = error is BoardMediaUploadException;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Could not save change: $error')),
+      SnackBar(
+        content: Text(uploadIssue ? error.message : 'Could not save change: $error'),
+        duration: Duration(seconds: uploadIssue ? 10 : 4),
+      ),
     );
   }
 
