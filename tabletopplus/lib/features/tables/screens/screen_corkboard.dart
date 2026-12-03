@@ -15,6 +15,7 @@ import '../models/table_model.dart';
 import '../data/board_canvas_repository.dart';
 import '../models/board_canvas_item.dart';
 import '../widgets/document_page_picker.dart';
+import '../widgets/table_documents.dart';
 import '../widgets/infinite_corkboard_canvas.dart';
 import '../widgets/widget_achievement_tile.dart';
 import '../widgets/table_members_drawer.dart';
@@ -60,13 +61,8 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
     );
   }
 
-  Future<void> _onAdd(ScaffoldState scaffold) async {
+  Future<void> _onAdd() async {
     if (_adding) return;
-    if (_selectedTab == _CorkboardTab.table) {
-      scaffold.openDrawer();
-      return;
-    }
-
     setState(() => _adding = true);
     try {
       switch (_selectedTab) {
@@ -82,8 +78,10 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
             title: draft.title,
             body: draft.body,
           );
-        case _CorkboardTab.table:
-          break;
+        case _CorkboardTab.documents:
+          final document = await showDocumentLinkDialog(context);
+          if (document == null || !mounted) return;
+          await ref.read(tableRepositoryProvider).addDocumentLink(widget.tableId, document);
       }
     } catch (error) {
       _showError(error);
@@ -106,12 +104,40 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
         case _BoardStickerType.document:
           await _pickDocumentPage();
           break;
+        case _BoardStickerType.activeDoc:
+          await _pinActiveDoc();
+          break;
       }
     } catch (error) {
       _showError(error);
     } finally {
       if (mounted) setState(() => _adding = false);
     }
+  }
+
+  Future<void> _pinActiveDoc() async {
+    final links = await ref.read(tableRepositoryProvider)
+        .watchDocumentLinks(widget.tableId).first;
+    if (!mounted) return;
+    if (links.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Add a Google Doc in the Documents tab first.')),
+      );
+      return;
+    }
+    final pin = await pickActiveDocument(context, links);
+    if (pin == null || !mounted) return;
+    final center = _camera.center;
+    final spread = (_noteCount % 5) * 18.0;
+    await ref.read(tableRepositoryProvider).createNote(
+      tableId: widget.tableId,
+      title: pin.title,
+      body: 'Open in Google Docs',
+      documentUrl: pin.url,
+      colorValue: noteColorValues[3],
+      x: center.dx - 110 + spread,
+      y: center.dy - 92 + spread,
+    );
   }
 
   Future<void> _createNote() async {
@@ -279,7 +305,7 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
             _CorkboardTab.achievements => _buildAchievements(
               canManage: table.isOwner(uid),
             ),
-            _CorkboardTab.table => const SizedBox.shrink(),
+            _CorkboardTab.documents => TableDocuments(tableId: widget.tableId),
           },
         ],
       ),
@@ -290,7 +316,7 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
             _selectedTab = tab;
             _openAchievementId = null;
           }),
-          onAdd: _adding ? null : () => _onAdd(Scaffold.of(barContext)),
+          onAdd: _adding ? null : _onAdd,
           onCreateBoardItem: _adding ? null : _createBoardSticker,
         ),
       ),
@@ -302,7 +328,7 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (_, _) => const Center(child: Text('Could not load your notes.')),
       data: (items) {
-        final mine = items.where((note) => note.createdBy == uid).toList();
+        final mine = items.where((note) => note.createdBy == uid && note.documentUrl == null).toList();
         if (mine.isEmpty) {
           return const Center(child: Text('No notes yet. Tap + to add a note.'));
         }
@@ -536,7 +562,7 @@ enum _CorkboardTab {
   board('Board', Icons.note_alt_outlined, 'Add note'),
   myNotes('My notes', Icons.description_outlined, 'Add note'),
   achievements('Achievements', Icons.workspace_premium_outlined, 'Add achievement'),
-  table('Table', Icons.casino_outlined, 'Invite members');
+  documents('Documents', Icons.folder_outlined, 'Link a Google Doc');
 
   const _CorkboardTab(this.label, this.icon, this.addLabel);
 
@@ -545,7 +571,7 @@ enum _CorkboardTab {
   final String addLabel;
 }
 
-enum _BoardStickerType { stickyNote, image, document }
+enum _BoardStickerType { stickyNote, image, document, activeDoc }
 
 class _BoardStickerOption {
   const _BoardStickerOption(this.kind, this.label, this.icon);
@@ -580,6 +606,7 @@ class _CorkboardNavigationBar extends StatefulWidget {
     _BoardStickerOption(
       _BoardStickerType.document, 'Document', Icons.picture_as_pdf_outlined,
     ),
+    _BoardStickerOption(_BoardStickerType.activeDoc, 'Active Doc', Icons.link),
   ];
 
   @override

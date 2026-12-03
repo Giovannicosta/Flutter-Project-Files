@@ -30,6 +30,13 @@ final tableAchievementsProvider =
   return ref.watch(tableRepositoryProvider).watchAchievements(tableId);
 });
 
+typedef DocumentLink = ({String title, String url});
+
+final tableDocumentsProvider =
+    StreamProvider.autoDispose.family<List<DocumentLink>, String>((ref, tableId) {
+  return ref.watch(tableRepositoryProvider).watchDocumentLinks(tableId);
+});
+
 class TableRepository {
   const TableRepository(this._db, this._auth);
 
@@ -43,6 +50,23 @@ class TableRepository {
   }
 
   CollectionReference<Map<String, dynamic>> get _tables => _db.collection('tables');
+
+  Stream<List<DocumentLink>> watchDocumentLinks(String tableId) =>
+      _tables.doc(tableId).collection('documentLinks')
+          .orderBy('createdAt', descending: true).snapshots()
+          .map((snapshot) => snapshot.docs.map((doc) => (
+            title: doc.data()['title'] as String,
+            url: doc.data()['url'] as String,
+          )).toList());
+
+  Future<void> addDocumentLink(String tableId, DocumentLink document) async {
+    await _tables.doc(tableId).collection('documentLinks').add({
+      'title': document.title,
+      'url': document.url,
+      'createdBy': _uid,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
 
   static String _shortName(String name) =>
       name.length > 60 ? name.substring(0, 60) : name;
@@ -248,9 +272,11 @@ class TableRepository {
     required int colorValue,
     required double x,
     required double y,
+    String? documentUrl,
   }) async {
     _validateNote(title, body, colorValue);
     await _notes(tableId).add({
+      if (documentUrl != null) 'documentUrl': documentUrl,
       'title': title.trim(),
       'body': body.trim(),
       'color': colorValue,

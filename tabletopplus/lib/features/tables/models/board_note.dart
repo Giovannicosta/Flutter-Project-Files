@@ -9,6 +9,7 @@ class BoardNote {
     required this.x,
     required this.y,
     required this.createdBy,
+    this.documentUrl,
   });
 
   final String id;
@@ -18,6 +19,7 @@ class BoardNote {
   final double x;
   final double y;
   final String createdBy;
+  final String? documentUrl;
 
   factory BoardNote.fromSnapshot(DocumentSnapshot<Map<String, dynamic>> snapshot) {
     final data = snapshot.data();
@@ -26,6 +28,7 @@ class BoardNote {
     }
     return BoardNote(
       id: snapshot.id,
+      documentUrl: data['documentUrl'] is String ? data['documentUrl'] as String : null,
       title: data['title'] as String? ?? '',
       body: data['body'] as String? ?? '',
       colorValue: (data['color'] as num?)?.toInt() ?? noteColorValues.first,

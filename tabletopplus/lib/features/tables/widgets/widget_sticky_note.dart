@@ -29,6 +29,7 @@ class WidgetStickyNote extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (note.documentUrl != null) return _buildDocumentCard();
     return Material(
       elevation: 6,
       color: Color(note.colorValue),
@@ -96,6 +97,83 @@ class WidgetStickyNote extends StatelessWidget {
                     style: const TextStyle(color: Colors.black87, fontSize: 14, height: 1.35),
                   ),
                 ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDocumentCard() {
+    const ink = Color(0xFF174EA6);
+    const foldSize = 26.0;
+    return Material(
+      color: Colors.white,
+      elevation: 6,
+      clipBehavior: Clip.antiAlias,
+      shape: BeveledRectangleBorder(
+        borderRadius: const BorderRadius.only(topRight: Radius.circular(foldSize)),
+        side: selected
+            ? const BorderSide(color: ink, width: 3)
+            : const BorderSide(color: Color(0xFFCBD5E1)),
+      ),
+      child: SizedBox(
+        width: 220,
+        height: 184,
+        child: Stack(
+          children: [
+            const Positioned(
+              top: 0, right: 0, width: foldSize, height: foldSize,
+              child: ColoredBox(color: Color(0xFFBBD4F8)),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onPanUpdate: canEdit ? onDragUpdate : null,
+                      onPanEnd: canEdit ? (_) => onDragEnd() : null,
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 12),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(Icons.description, size: 26, color: ink),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                note.title,
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Color(0xFF172B47),
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const Divider(color: Color(0xFFDBE4F1)),
+                  const Row(
+                    children: [
+                      Flexible(
+                        child: Text('Open in Google Docs',
+                          style: TextStyle(color: ink, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      SizedBox(width: 4),
+                      Icon(Icons.north_east, size: 16, color: ink),
+                    ],
+                  ),
+                ],
               ),
             ),
           ],
