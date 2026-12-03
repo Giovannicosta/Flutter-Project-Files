@@ -7,6 +7,7 @@ import '../models/board_note.dart';
 import '../models/board_canvas_item.dart';
 import '../models/table_model.dart';
 import 'widget_sticky_note.dart';
+import 'table_documents.dart';
 
 /// A finite viewport over unlimited world coordinates.
 ///
@@ -492,7 +493,17 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                         scale: camera.zoom,
                         child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
-                        onTap: () => _selectSticker('n:${note.id}'),
+                        onTap: () {
+                          final url = note.documentUrl;
+                          if (!_connectMode && url != null) {
+                            openTableDocument(context, url);
+                          } else {
+                            _selectSticker('n:${note.id}');
+                          }
+                        },
+                        onLongPress: note.documentUrl != null && !_connectMode
+                            ? () => _selectSticker('n:${note.id}')
+                            : null,
                         child: WidgetStickyNote(
                           note: note,
                           selected: _selectedEndpoint == 'n:${note.id}',

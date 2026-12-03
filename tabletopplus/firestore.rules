@@ -166,6 +166,19 @@ service cloud.firestore {
           && request.resource.data.completed is bool;
       }
 
+      match /documentLinks/{linkId} {
+        allow read: if achievementTableMember();
+        allow create: if achievementTableMember()
+          && request.resource.data.keys().hasOnly(['title', 'url', 'createdBy', 'createdAt'])
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.title is string
+          && request.resource.data.title.size() <= 100
+          && request.resource.data.url is string
+          && request.resource.data.url.size() <= 4096
+          && request.resource.data.url.matches('https://docs[.]google[.]com/document/(u/[0-9]+/)?d/[A-Za-z0-9_-]+([/?#][^[:space:]]*)?');
+      }
+
       match /achievements/{achievementId} {
         allow read: if achievementTableMember();
         allow create: if achievementTableMember()
