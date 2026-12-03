@@ -1,6 +1,5 @@
 import 'dart:typed_data';
 
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
@@ -57,6 +56,7 @@ class InfiniteCorkboardCanvas extends StatefulWidget {
     required this.onEditNote,
     required this.onDeleteNote,
     required this.onMoveMedia,
+    required this.onLoadMediaBytes,
     required this.onDeleteMedia,
     required this.onAddString,
     required this.onDeleteString,
@@ -72,6 +72,7 @@ class InfiniteCorkboardCanvas extends StatefulWidget {
   final void Function(BoardNote) onEditNote;
   final void Function(BoardNote) onDeleteNote;
   final Future<void> Function(BoardMediaItem, Offset) onMoveMedia;
+  final Future<Uint8List> Function(BoardMediaItem) onLoadMediaBytes;
   final Future<void> Function(BoardMediaItem) onDeleteMedia;
   final Future<void> Function(String, String) onAddString;
   final Future<void> Function(String) onDeleteString;
@@ -273,8 +274,7 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
   }
 
   Future<void> _previewMedia(BoardMediaItem item) async {
-    final bytes = FirebaseStorage.instance.ref(item.storagePath)
-        .getData(10 * 1024 * 1024);
+    final bytes = widget.onLoadMediaBytes(item);
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => Dialog(
@@ -530,6 +530,7 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                         onTap: () => _selectSticker('m:${item.id}'),
                         onDrag: (delta) => _dragMedia(item, delta),
                         onDragEnd: () => _finishMedia(item),
+                        loadBytes: () => widget.onLoadMediaBytes(item),
                       ),
                     ),
                     ),
@@ -680,6 +681,7 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
 class _BoardMediaSticker extends StatefulWidget {
   const _BoardMediaSticker({
     required this.item,
+    required this.loadBytes,
     required this.canEdit,
     this.selected = false,
     required this.onDrag,
@@ -688,6 +690,7 @@ class _BoardMediaSticker extends StatefulWidget {
   });
 
   final BoardMediaItem item;
+  final Future<Uint8List> Function() loadBytes;
   final bool canEdit;
   final bool selected;
   final ValueChanged<DragUpdateDetails> onDrag;
@@ -708,15 +711,14 @@ class _BoardMediaStickerState extends State<_BoardMediaSticker> {
   }
 
   void _load() {
-    _data = FirebaseStorage.instance.ref(widget.item.storagePath)
-        .getData(10 * 1024 * 1024)
-        .then((bytes) => bytes ?? (throw StateError('Image not found.')));
+    _data = widget.loadBytes();
   }
 
   @override
   void didUpdateWidget(covariant _BoardMediaSticker oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.item.storagePath != widget.item.storagePath) _load();
+    if (oldWidget.item.id != widget.item.id ||
+        oldWidget.item.contentSource != widget.item.contentSource) _load();
   }
 
   @override
