@@ -272,6 +272,70 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
     );
   }
 
+  Future<void> _previewMedia(BoardMediaItem item) async {
+    final bytes = FirebaseStorage.instance.ref(item.storagePath)
+        .getData(10 * 1024 * 1024);
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Dialog(
+        insetPadding: const EdgeInsets.all(18),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      item.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(dialogContext).textTheme.titleMedium,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close preview',
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(dialogContext),
+                  ),
+                ],
+              ),
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(dialogContext).height * 0.72,
+                ),
+                child: FutureBuilder<Uint8List?>(
+                  future: bytes,
+                  builder: (context, snapshot) {
+                    if (snapshot.hasError) {
+                      return const Padding(
+                        padding: EdgeInsets.all(20),
+                        child: Text('Could not load the image.'),
+                      );
+                    }
+                    if (!snapshot.hasData) {
+                      return const Padding(
+                        padding: EdgeInsets.all(30),
+                        child: CircularProgressIndicator(),
+                      );
+                    }
+                    return InteractiveViewer(
+                      child: Image.memory(
+                        snapshot.data!,
+                        fit: BoxFit.contain,
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   String _endpointLabel(String id) {
     if (id.startsWith('n:')) {
       for (final note in widget.notes) {
@@ -318,6 +382,42 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
               _mediaPosition(item) + Offset(item.width / 2, item.height / 2);
         }
 
+        BoardNote? activeNote;
+        BoardMediaItem? activeMedia;
+        for (final note in widget.notes) {
+          if (_selectedEndpoint == 'n:${note.id}') {
+            activeNote = note;
+            break;
+          }
+        }
+        for (final item in widget.media) {
+          if (_selectedEndpoint == 'm:${item.id}') {
+            activeMedia = item;
+            break;
+          }
+        }
+        final selectionWorld = activeNote != null
+            ? _notePosition(activeNote)
+            : activeMedia != null
+                ? _mediaPosition(activeMedia)
+                : null;
+        final selectionScreen = selectionWorld == null
+            ? null
+            : camera.worldToScreen(selectionWorld);
+        final selectedHeight = activeNote != null
+            ? 184.0 * camera.zoom
+            : activeMedia != null
+                ? activeMedia.height * camera.zoom
+                : 0.0;
+        final canChangeSelection = activeNote != null
+            ? _canEdit(activeNote.createdBy)
+            : activeMedia != null && _canEdit(activeMedia.createdBy);
+        final selectedOnScreen = selectionScreen != null &&
+            selectionScreen.dx < view.width &&
+            selectionScreen.dy < view.height &&
+            selectionScreen.dx > -300 &&
+            selectionScreen.dy + selectedHeight > 0;
+
         return Listener(
           onPointerSignal: (signal) {
             if (signal is PointerScrollEvent) {
@@ -336,6 +436,7 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
               Positioned.fill(
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
+                  onTap: _clearSelection,
                   onScaleStart: (details) {
                     _gestureStartZoom = camera.zoom;
                     _gestureWorldFocal = camera.screenToWorld(details.localFocalPoint);
@@ -381,11 +482,12 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                       alignment: Alignment.topLeft,
                       scale: camera.zoom,
                       child: GestureDetector(
-                        onTap: _connectMode
-                            ? () => _chooseEndpoint('n:${note.id}')
-                            : null,
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => _selectSticker('n:${note.id}'),
                         child: WidgetStickyNote(
                           note: note,
+                          selected: _selectedEndpoint == 'n:${note.id}',
+                          showInlineActions: false,
                           canEdit: !_connectMode && _canEdit(note.createdBy),
                           canDelete: !_connectMode && _canEdit(note.createdBy),
                           onDragUpdate: (details) => _dragNote(note, details),
@@ -410,11 +512,11 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                       scale: camera.zoom,
                       child: _BoardMediaSticker(
                         item: item,
+                        selected: _selectedEndpoint == 'm:${item.id}',
                         canEdit: !_connectMode && _canEdit(item.createdBy),
-                        onTap: () => _chooseEndpoint('m:${item.id}'),
+                        onTap: () => _selectSticker('m:${item.id}'),
                         onDrag: (delta) => _dragMedia(item, delta),
                         onDragEnd: () => _finishMedia(item),
-                        onDelete: () => _run(() => widget.onDeleteMedia(item)),
                       ),
                     ),
                   ),
@@ -454,56 +556,6 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                 ),
               Positioned(
                 left: 12,
-                top: 12,
-                child: SafeArea(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      IconButton.filledTonal(
-                        tooltip: _menuOpen ? 'Close add menu' : 'Add to corkboard',
-                        onPressed: toggleAddMenu,
-                        icon: Icon(_menuOpen ? Icons.close : Icons.add),
-                        iconSize: 20,
-                        constraints: const BoxConstraints.tightFor(width: 42, height: 42),
-                      ),
-                      if (_menuOpen) ...[
-                        const SizedBox(width: 6),
-                        Material(
-                          elevation: 6,
-                          borderRadius: BorderRadius.circular(12),
-                          clipBehavior: Clip.antiAlias,
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(maxWidth: view.width - 78),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                _menuEntry(Icons.sticky_note_2_outlined, 'Sticky note',
-                                    () => _run(widget.onCreateNote)),
-                                _menuEntry(Icons.image_outlined, 'Image / GIF',
-                                    () => _run(widget.onPickImage)),
-                                _menuEntry(Icons.picture_as_pdf_outlined, 'Document page',
-                                    () => _run(widget.onPickPdf)),
-                                _menuEntry(Icons.timeline_outlined, 'Connect stickers',
-                                    () {
-                                      setState(() {
-                                        _menuOpen = false;
-                                        _connectFrom = null;
-                                        _connectMode = true;
-                                      });
-                                    }),
-                                _menuEntry(Icons.link_off_outlined, 'Remove string',
-                                    _manageStrings),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-              Positioned(
-                left: 12,
                 bottom: 12,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
@@ -524,14 +576,6 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
     );
   }
 
-  Widget _menuEntry(IconData icon, String label, VoidCallback callback) {
-    return ListTile(
-      dense: true,
-      leading: Icon(icon, size: 20),
-      title: Text(label),
-      onTap: callback,
-    );
-  }
 }
 
 class _BoardMediaSticker extends StatefulWidget {
