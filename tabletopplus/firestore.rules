@@ -6,6 +6,31 @@ service cloud.firestore {
     match /user_profiles/{uid} {
       allow read, write: if request.auth != null
         && request.auth.uid == uid;
+
+      // Keep profile-image bytes separate from user profile metadata.
+      // Only the owner can fetch, write, or delete their avatar.
+      match /assets/{assetId} {
+        function isSelf() {
+          return request.auth != null && request.auth.uid == uid
+            && assetId == 'avatar';
+        }
+
+        allow get: if isSelf();
+        allow list: if false;
+        allow create, update: if isSelf()
+          && request.resource.data.keys().hasOnly([
+            'bytes', 'mimeType', 'updatedAt'
+          ])
+          && request.resource.data.keys().hasAll([
+            'bytes', 'mimeType', 'updatedAt'
+          ])
+          && request.resource.data.bytes is bytes
+          && request.resource.data.bytes.size() > 0
+          && request.resource.data.bytes.size() <= 131072
+          && request.resource.data.mimeType == 'image/jpeg'
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if isSelf();
+      }
     }
 
     match /tables/{tableId} {
