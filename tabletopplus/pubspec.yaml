@@ -19,7 +19,6 @@ dependencies:
   loading_animation_widget: ^1.3.0
   flutter_secure_storage: ^9.2.4
   permission_handler: ^12.0.1
-  firebase_storage: ^13.6.0
   flutter_riverpod: ^3.4.3
   cloud_firestore: ^6.10.0
   cupertino_icons: ^2.0.0
@@ -28,6 +27,7 @@ dependencies:
   path_provider: ^2.1.5
   firebase_auth: ^6.7.0
   image_picker: ^1.2.0
+  image: ^4.13.1
   file_picker: 10.3.10
   pdfx: ^2.11.1
   go_router: ^16.2.4

@@ -2,15 +2,14 @@ import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/board_canvas_item.dart';
+import 'board_media_encoder.dart';
 
 final boardCanvasRepositoryProvider = Provider<BoardCanvasRepository>((ref) =>
     BoardCanvasRepository(
       FirebaseFirestore.instance,
-      FirebaseStorage.instance,
       FirebaseAuth.instance,
     ));
 
@@ -24,8 +23,7 @@ final boardStringsProvider =
   return ref.watch(boardCanvasRepositoryProvider).watchStrings(tableId);
 });
 
-/// Friendly error that identifies a Storage configuration problem without
-/// leaking Firebase Auth IDs or internal file paths into the corkboard UI.
+/// User-facing upload failure; Firestore doesn't need Cloud Storage billing.
 class BoardMediaUploadException implements Exception {
   const BoardMediaUploadException(this.message);
   final String message;
@@ -34,10 +32,9 @@ class BoardMediaUploadException implements Exception {
 }
 
 class BoardCanvasRepository {
-  BoardCanvasRepository(this.db, this.storage, this.auth);
+  BoardCanvasRepository(this.db, this.auth);
 
   final FirebaseFirestore db;
-  final FirebaseStorage storage;
   final FirebaseAuth auth;
 
   String get uid {
@@ -46,33 +43,8 @@ class BoardCanvasRepository {
     return id;
   }
 
-  /// Storage errors need different remedies from Firestore permission errors.
-  /// In particular, an object-not-found upload must not be retried endlessly.
-  static String describeUploadError(FirebaseException error, String bucket) {
-    final bucketName = bucket.isEmpty ? '(not configured)' : bucket;
-    switch (error.code) {
-      case 'object-not-found':
-      case 'bucket-not-found':
-      case 'no-default-bucket':
-        return 'Image upload could not find its Firebase Storage location '
-            '(${error.code}). Check Firebase Console > Storage > Files: '
-            'the bucket should be "$bucketName". '
-            'Enable Storage if it is not set up, then verify the configured '
-            'bucket and redeploy storage.rules. No image was added.';
-      case 'unauthorized':
-      case 'permission-denied':
-      case 'unauthenticated':
-        return 'Image upload was blocked by Firebase Storage '
-            '(${error.code}). Check that you are signed in, belong to '
-            'this table, and have deployed storage.rules.';
-      case 'quota-exceeded':
-        return 'Firebase Storage quota was exceeded. Check project billing '
-            'and quotas in the Firebase Console.';
-      default:
-        return 'Image upload failed in Firebase Storage '
-            '(${error.code}): ${error.message ?? 'unknown error'}';
-    }
-  }
+  CollectionReference<Map<String, dynamic>> mediaBlobs(String tableId) =>
+      db.collection('tables').doc(tableId).collection('mediaBlobs');
 
   CollectionReference<Map<String, dynamic>> media(String tableId) =>
       db.collection('tables').doc(tableId).collection('media');
@@ -88,8 +60,9 @@ class BoardCanvasRepository {
       strings(tableId).snapshots().map((snapshot) =>
           snapshot.docs.map(BoardStringConnection.fromSnapshot).toList());
 
-  /// A media file is uploaded once. Firestore stores only its Storage path
-  /// and world coordinates, never its full binary contents.
+  /// Firestore metadata stays lightweight for realtime board snapshots.
+  /// Actual bytes are kept in a separate Firestore document, read only
+  /// when the corresponding sticker appears on screen.
   Future<void> addMedia({
     required String tableId,
     required Uint8List bytes,
@@ -99,75 +72,82 @@ class BoardCanvasRepository {
     required double y,
     int? pageNumber,
   }) async {
-    if (bytes.isEmpty || bytes.lengthInBytes > 10 * 1024 * 1024) {
-      throw StateError('Files must be between 1 byte and 10 MB.');
+    late final PreparedBoardMedia prepared;
+    try {
+      prepared = await BoardMediaEncoder.prepare(
+        bytes: bytes, kind: kind, filename: filename,
+      );
+    } on FormatException catch (error) {
+      throw BoardMediaUploadException(error.message);
     }
 
-    final ext = kind == BoardMediaKind.gif
-        ? 'gif'
-        : kind == BoardMediaKind.documentPage
-            ? 'png'
-            : (filename.toLowerCase().endsWith('.png') ? 'png' : 'jpg');
-    final contentType = ext == 'gif'
-        ? 'image/gif'
-        : ext == 'png'
-            ? 'image/png'
-            : 'image/jpeg';
-    final ref = media(tableId).doc();
-    final storagePath = 'tables/$tableId/media/$uid/${ref.id}.$ext';
-    final object = storage.ref(storagePath);
+    final id = media(tableId).doc().id;
+    final metadata = media(tableId).doc(id);
+    final binary = mediaBlobs(tableId).doc(id);
+    final userId = uid;
 
-    // The upload must succeed before a Firestore metadata record is created.
-    // A missing bucket/object is a Storage setup error, not a Firestore error.
+    // Both records are atomic: there can be no missing image if this
+    // batch succeeds, and no orphaned blob when it fails.
+    final batch = db.batch();
+    batch.set(metadata, {
+      'kind': kind.name,
+      'contentSource': 'firestore',
+      'mimeType': prepared.mimeType,
+      'byteLength': prepared.bytes.lengthInBytes,
+      'createdBy': userId,
+      'label': filename.length > 100 ? filename.substring(0, 100) : filename,
+      'pageNumber': pageNumber,
+      'x': x,
+      'y': y,
+      'width': 240.0,
+      'height': kind == BoardMediaKind.documentPage ? 300.0 : 200.0,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    batch.set(binary, {
+      'bytes': Blob(prepared.bytes),
+      'mimeType': prepared.mimeType,
+      'createdBy': userId,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
     try {
-      final snapshot = await object.putData(
-        bytes,
-        SettableMetadata(contentType: contentType),
-      );
-      if (snapshot.state != TaskState.success) {
-        throw const BoardMediaUploadException(
-          'The image upload did not finish. Please try again.',
-        );
-      }
+      await batch.commit();
     } on FirebaseException catch (error) {
       throw BoardMediaUploadException(
-        describeUploadError(error, storage.bucket),
+        'Could not save image to Firestore (${error.code}). '
+        'Verify that the new firestore.rules file was deployed '
+        'and you are a member of this table.',
       );
     }
+  }
 
-    try {
-      await ref.set({
-        'kind': kind.name,
-        'storagePath': storagePath,
-        'createdBy': uid,
-        'label': filename.length > 100 ? filename.substring(0, 100) : filename,
-        'pageNumber': pageNumber,
-        'x': x,
-        'y': y,
-        'width': 240.0,
-        'height': kind == BoardMediaKind.documentPage ? 300.0 : 200.0,
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-    } catch (_) {
-      // Avoid orphaning uploads when the metadata write is rejected.
-      await object.delete().catchError((Object _) {});
-      rethrow;
+  Future<Uint8List> loadMediaBytes(
+      String tableId, BoardMediaItem item) async {
+    if (!item.isFirestoreContent) {
+      throw const BoardMediaUploadException(
+        'This older sticker still refers to Firebase Storage. '
+        'Re-add it using the new Image / GIF button.',
+      );
     }
+    final snapshot = await mediaBlobs(tableId).doc(item.id).get();
+    final value = snapshot.data()?['bytes'];
+    if (value is! Blob) {
+      throw const BoardMediaUploadException(
+        'This sticker is missing its image data. Please re-add it.',
+      );
+    }
+    return value.bytes;
   }
 
   Future<void> moveMedia(String tableId, String id, double x, double y) =>
       media(tableId).doc(id).update({'x': x, 'y': y});
 
   Future<void> removeMedia(String tableId, BoardMediaItem item) async {
-    await media(tableId).doc(item.id).delete();
-    if (item.storagePath.isNotEmpty) {
-      try {
-        await storage.ref(item.storagePath).delete();
-      } on FirebaseException {
-        // The metadata has already been removed. A scheduled trusted
-        // cleanup job can collect any orphaned Storage objects.
-      }
+    final batch = db.batch();
+    batch.delete(media(tableId).doc(item.id));
+    if (item.isFirestoreContent) {
+      batch.delete(mediaBlobs(tableId).doc(item.id));
     }
+    await batch.commit();
   }
 
   Future<void> addString({

@@ -1,38 +1,49 @@
-# Infinite multimedia corkboard — feature branch
+# TableTopPlus — Firestore-only multimedia corkboard
 
-## Implemented in this branch
+## Storage design (no Firebase Cloud Storage or Blaze plan needed)
 
-- Virtual infinite camera supporting negative and very large world coordinates.
-- Repeating background dots painted **only in the visible viewport**.
-- Existing sticky notes retained, with unbounded positions and live Firestore sync.
-- PNG/JPG/GIF stickers uploaded to Firebase Storage (maximum 10 MiB each).
-- PDF viewer with page navigation and preview; embeds **only one rendered page image** rather than the original PDF.
-- Red-string connections between notes and media. Endpoints follow sticker movement.
-- Real-time subscriptions for media and strings, and Firestore/Storage member permissions.
+- **Sticker metadata** is streamed from `tables/{tableId}/media/{id}`.
+- **Small image/GIF bytes** are saved separately as Firestore `Blob` fields under `tables/{tableId}/mediaBlobs/{id}`.
+- A Firestore **write batch** creates metadata + bytes together. Both are deleted together.
+- Only on-screen stickers request binary documents. The infinite board continues to virtualize rendering.
+- The same membership, owner, and moderator checks govern reading and editing images.
+- Existing sticky notes, links/strings, document-page stickers and their positions are unchanged.
 
-## Not yet included
+### Limits
 
-- **Direct Google Docs browsing/OAuth** and **native Word (.doc/.docx) rendering**. Export a Google Doc or Word document as PDF first, then choose a page. This needs a conversion service or Drive integration before it can be offered securely and reliably.
-- Spatial Firestore pagination for boards with tens of thousands of stickers. The UI virtualizes off-screen widgets, but currently still subscribes to all item *metadata*; add a tile/chunk index before using it at huge scale.
-- Real-time intermediate cursor/drag movement, conflict-resolution UX, connection editing, resizing and undo history.
-- Automated orphan-file cleanup if an owner deletes uploaded media and Storage cleanup fails.
+- Images and rendered PDF pages: up to **600 KiB after compression**.
+- Original image / PDF-page render inputs: up to 16 MiB for processing.
+- Static PNG/JPEG files under the limit remain unchanged; larger ones are resized and JPEG-compressed using the pure-Dart `image` package.
+- Animated GIFs are preserved if **600 KiB or smaller**. Larger GIFs are rejected with a clear message (no silent animation loss).
+- The current document page picker supports **PDF files**. Export Word or Google Docs to PDF first.
 
-## Setup
+Firestore has a **1 MiB per-document hard limit**. The 600 KiB sticker cap leaves room for Firestore overhead. Firestore's free Spark tier has usage quotas (including 1 GiB total storage, 50k reads/day, and 20k writes/day). This is suitable for small boards, not an unlimited free image host.
 
-From the `tabletopplus` project directory:
+## Apply the change
 
-1. `flutter pub get` (new dependencies: `file_picker` 10.3.10, `pdfx`).
-2. Enable Firebase **Cloud Storage** for the `tabletopplus` project and configure your storage bucket.
-3. `firebase deploy --only firestore:rules,storage --project tabletopplus` (or the equivalent two separate deployments). The first cross-service Storage/Firestore rules deployment may ask you to authorize Firebase Rules access to Firestore.
-4. `flutter test test/infinite_board_controller_test.dart` and `flutter analyze` before launching. Verify two-account collaboration.
-5. For Flutter Web only: run `dart run pdfx:install_web` in the project to install PDF.js. For Windows PDF support also follow `dart run pdfx:install_windows` if your pdfx build needs it.
-6. The app uploads selected media; Storage uses authentication/membership checks. Do not change rules to allow all users.
+From the `tabletopplus` directory:
 
-## Important limitations
+```powershell
+git pull origin master
+flutter pub get
+flutter analyze
+flutter test
+firebase deploy --only firestore:rules --project tabletopplus
+flutter run
+```
 
-- Firestore stores sticker metadata only; Firebase Storage contains the bytes. GIFs are shown with Flutter's animated image decoding.
-- A user has to be a table member to read the Storage files and to access their database metadata.
-- Any generated/previously shared Firebase Storage download token URLs may survive membership removal; this implementation loads bytes with authenticated Storage SDK calls rather than publishing download URLs.
-- Storage and Firestore updates are not one atomic transaction. Uploaded binary files are deleted after a failed metadata write when possible.
-- Current clients load all sticker metadata, so this is suitable for reasonable shared boards, not arbitrarily large record counts.
-- **No Flutter SDK is installed in the editing environment**; runtime compilation and UI tests must be run on a local machine.
+**Do not** deploy Firebase Storage rules, enable Firebase Storage, or add billing to use the new media system.
+
+Deploy the accompanying `firestore.rules` before adding images; old rules deny new Firestore media documents. This feature branch also incorporates the corrected shared/personal achievement and red-string rules previously proposed in PR #8; deploy this combined file instead of the broken legacy `master` rules.
+
+## Legacy media
+
+Older media records with a `storagePath` refer to Firebase Cloud Storage. Their binary data is **not migrated automatically**, and the new client will ask you to re-add those images. Metadata remains in Firestore until deleted; existing sticky notes and strings are retained. If no images ever uploaded successfully to Storage, no conversion is necessary.
+
+## Notes for developers
+
+- The client subscribes to all media **metadata** but fetches blob documents individually for visible stickers. Huge boards would benefit from spatial pagination.
+- Every image read counts toward the Firestore free quota; even with the 600 KiB limit, many collaborators can consume reads/bandwidth.
+- The `mediaBlobs.bytes` field does not need querying. For production use, consider a single-field indexing exemption to reduce index overhead.
+- The `firebase_options.dart` generated Storage bucket string may remain; the new corkboard code does not use it.
+- No Flutter SDK was available in the editing environment, so the new client and security rules must be compiled and tested locally before relying on them.
