@@ -554,7 +554,7 @@ class _CorkboardNavigationBar extends StatelessWidget {
     final isBoard = selectedTab == _CorkboardTab.board;
     final enabled = isBoard ? onCreateBoardItem != null : onAdd != null;
 
-    Widget surface({required bool interactive}) => Material(
+    Widget surface() => Material(
       color: enabled ? const Color(0xFFC97358) : const Color(0xFF956D61),
       borderRadius: BorderRadius.circular(22),
       elevation: 5,
@@ -612,7 +612,7 @@ class _CorkboardNavigationBar extends StatelessWidget {
                       ),
                     ),
                 ],
-                child: surface(interactive: false),
+                child: surface(),
               )
             : Tooltip(
                 message: selectedTab.addLabel,
