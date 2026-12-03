@@ -13,7 +13,7 @@
 
 // Flutter external package imports
 import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_storage/firebase_storage.dart';
+import 'package:image/image.dart' as img;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
@@ -106,111 +106,89 @@ class DBUserProfile {
     }
   }
 
-  ////////////////////////////////////////////////////////////////////////////////////////////
-  // Pulls the Firebase user's user profile image from Cloud Storage and uses the passed in
-  // provider to update displays througout the app.
-  //
-  // Returns true if image data was fetched and set in provider; false otherwise
-  ////////////////////////////////////////////////////////////////////////////////////////////
-  static Future<bool> fetchUserProfileImageAndSyncProvider(ProviderUserProfile providerUserProfile) async {
-    // Initialize success variable
-    bool success = false;
+  // Profile photos are stored separately from the main profile document.
+  // This avoids Firebase Storage billing and prevents every profile snapshot
+  // from downloading image bytes.
+  static DocumentReference<Map<String, dynamic>> _avatarDoc(String uid) =>
+      FirebaseFirestore.instance
+          .collection(FS_COL_IC_USER_PROFILES)
+          .doc(uid)
+          .collection('assets')
+          .doc('avatar');
 
-    // Get a Google Storage reference to the profile picture
-    final ref = FirebaseStorage.instance.ref().child(
-      'users/${providerUserProfile.uid}/profile_picture/userProfilePicture.jpg',
+  static Future<bool> fetchUserProfileImageAndSyncProvider(
+      ProviderUserProfile providerUserProfile) async {
+    final image = await fetchUserProfileImageFromUid(
+      providerUserProfile.uid, true,
     );
-
-    // Try to download the image
-    try {
-      Uint8List? imageData = await ref.getData();
-      if (imageData == null) {
-        providerUserProfile.userImage = null;
-      } else {
-        providerUserProfile.userImage = MemoryImage(imageData);
-      }
-      //var url = await ref.getDownloadURL();
-      //userProfileProvider.userImage = NetworkImage(url);
-      success = true;
-    } catch (e) {
-      // If ref is bad/incomplete, set to local image
-      providerUserProfile.userImage = null;
-    }
-
-    // Return status
-    return success;
+    providerUserProfile.userImage = image;
+    return image != null;
   }
 
-  ////////////////////////////////////////////////////////////////////////////////////////////
-  // Attempts to pull a profile picture from Cloud Storage using a UID that is passed in. Only
-  // attempts fetch if the attemptFetch parameter is true; otherwise, returns default icon.
-  //
-  // Returns an image (MIC logo if no image retreived)
-  ////////////////////////////////////////////////////////////////////////////////////////////
-  static Future<ImageProvider?> fetchUserProfileImageFromUid(String uid, bool attemptFetch) async {
-    if (attemptFetch) {
-      // Get a Google Storage reference to the profile picture
-      final ref = FirebaseStorage.instance.ref().child('users/$uid/profile_picture/userProfilePicture.jpg');
-
-      // Try to download the image
-      try {
-        Uint8List? imageData = await ref.getData();
-        if (imageData != null) {
-          return MemoryImage(imageData);
-        }
-      } catch (e) {
-        AppLogger.error("Failed to fetch user profile image from uid: $e");
-      }
+  /// Avatars are intentionally private to the signed-in account.
+  static Future<ImageProvider?> fetchUserProfileImageFromUid(
+      String uid, bool attemptFetch) async {
+    if (!attemptFetch || uid.isEmpty ||
+        FirebaseAuth.instance.currentUser?.uid != uid) {
+      return null;
     }
-
-    // If image fetch failed, return null
+    try {
+      final snapshot = await _avatarDoc(uid).get();
+      final data = snapshot.data();
+      final bytes = data?['bytes'];
+      if (bytes is Blob && bytes.bytes.isNotEmpty) {
+        return MemoryImage(bytes.bytes);
+      }
+    } catch (error) {
+      AppLogger.error('Unable to fetch Firestore profile picture: $error');
+    }
     return null;
   }
 
-  ////////////////////////////////////////////////////////////////////////////////////////////
-  // Uplads the user profile image to Google Cloud Storage
-  ////////////////////////////////////////////////////////////////////////////////////////////
-  static Future<bool> uploadNewUserProfileImage(Uint8List bytes, String uid) async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null || user.uid != uid || bytes.length < 4) return false;
-    final isPng = bytes.length >= 8 && bytes[0] == 0x89 &&
-        bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47;
-    final isJpeg = bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF;
+  /// Compress avatars to a small JPEG before storing them in Firestore.
+  /// Limits are intentionally much lower than Firestore's 1 MiB document cap.
+  static Future<bool> uploadNewUserProfileImage(
+      Uint8List bytes, String uid) async {
+    if (FirebaseAuth.instance.currentUser?.uid != uid ||
+        bytes.lengthInBytes < 4 ||
+        bytes.lengthInBytes > 8 * 1024 * 1024) {
+      return false;
+    }
+    final isPng = bytes.length >= 8 &&
+        bytes[0] == 0x89 && bytes[1] == 0x50 &&
+        bytes[2] == 0x4E && bytes[3] == 0x47;
+    final isJpeg = bytes.length >= 3 &&
+        bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF;
     if (!isPng && !isJpeg) return false;
+
     try {
-      final ref = FirebaseStorage.instance.ref().child(
-        'users/$uid/profile_picture/userProfilePicture.jpg',
-      );
-      final mimeType = isPng ? 'image/png' : 'image/jpeg';
-      await ref.putData(bytes, SettableMetadata(contentType: mimeType));
+      final encoded = await compute(_compressProfileAvatar, bytes);
+      await _avatarDoc(uid).set({
+        'bytes': Blob(encoded),
+        'mimeType': 'image/jpeg',
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
       return true;
     } catch (error) {
-      AppLogger.error('Failed to upload profile picture: $error');
+      AppLogger.error('Unable to save Firestore profile picture: $error');
       return false;
     }
   }
 
-  ////////////////////////////////////////////////////////////////////////////////////////////
-  // Deletes the user profile image from Google Cloud Storage
-  ////////////////////////////////////////////////////////////////////////////////////////////
-  static Future<bool> deleteUserProfileImage(ProviderUserProfile providerUserProfile) async {
-    // Initialize success variable
-    bool success = false;
-
-    try {
-      final currentUser = FirebaseAuth.instance.currentUser;
-      if (currentUser?.uid != providerUserProfile.uid) return false;
-      final gcsPath = 'users/${providerUserProfile.uid}/profile_picture/userProfilePicture.jpg';
-      final ref = FirebaseStorage.instance.ref().child(gcsPath);
-      await ref.delete();
-      success = true;
-    } on FirebaseException catch (e) {
-      success = e.code == 'object-not-found';
-    } catch (e) {
-      success = false;
+  static Future<bool> deleteUserProfileImage(
+      ProviderUserProfile providerUserProfile) async {
+    final uid = providerUserProfile.uid;
+    if (FirebaseAuth.instance.currentUser?.uid != uid || uid.isEmpty) {
+      return false;
     }
-
-    return success;
+    try {
+      // Deleting a missing document is harmless.
+      await _avatarDoc(uid).delete();
+      return true;
+    } catch (error) {
+      AppLogger.error('Unable to delete Firestore profile picture: $error');
+      return false;
+    }
   }
 
   ////////////////////////////////////////////////////////////////////////////////
@@ -225,6 +203,7 @@ class DBUserProfile {
         return; // Exit the method if the user is null
       }
       String userID = currentUser.uid; // User ID
+      await _avatarDoc(userID).delete();
       await FirebaseFirestore.instance
           .collection(FS_COL_IC_USER_PROFILES)
           .doc(userID)
@@ -235,4 +214,36 @@ class DBUserProfile {
       AppLogger.error('Error deleting document: $e');
     }
   }
+}
+
+
+/// Called via compute() so resizing doesn't block the Flutter UI thread.
+Uint8List _compressProfileAvatar(Uint8List original) {
+  final decoded = img.decodeImage(original, frame: 0);
+  if (decoded == null) {
+    throw const FormatException('Unable to decode the profile picture.');
+  }
+
+  const maximumBytes = 128 * 1024;
+  for (final dimension in [384, 256, 192, 128]) {
+    final longest = decoded.width > decoded.height
+        ? decoded.width
+        : decoded.height;
+    final scaled = longest > dimension
+        ? (decoded.width >= decoded.height
+            ? img.copyResize(decoded, width: dimension)
+            : img.copyResize(decoded, height: dimension))
+        : decoded;
+
+    // Transparent PNG avatars become white-backed JPEGs.
+    final background = img.Image(width: scaled.width, height: scaled.height);
+    img.fill(background, color: img.ColorRgb8(255, 255, 255));
+    img.compositeImage(background, scaled);
+    for (final quality in [80, 65, 50]) {
+      final compressed =
+          Uint8List.fromList(img.encodeJpg(background, quality: quality));
+      if (compressed.lengthInBytes <= maximumBytes) return compressed;
+    }
+  }
+  throw const FormatException('Profile picture is too complex to compress.');
 }
