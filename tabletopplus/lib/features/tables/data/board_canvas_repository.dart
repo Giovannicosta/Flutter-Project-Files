@@ -55,22 +55,22 @@ class BoardCanvasRepository {
       case 'bucket-not-found':
       case 'no-default-bucket':
         return 'Image upload could not find its Firebase Storage location '
-            '(\u0024{error.code}). Check Firebase Console > Storage > Files: '
-            'the bucket should be "\u0024bucketName". '
+            '(${error.code}). Check Firebase Console > Storage > Files: '
+            'the bucket should be "$bucketName". '
             'Enable Storage if it is not set up, then verify the configured '
             'bucket and redeploy storage.rules. No image was added.';
       case 'unauthorized':
       case 'permission-denied':
       case 'unauthenticated':
         return 'Image upload was blocked by Firebase Storage '
-            '(\u0024{error.code}). Check that you are signed in, belong to '
+            '(${error.code}). Check that you are signed in, belong to '
             'this table, and have deployed storage.rules.';
       case 'quota-exceeded':
         return 'Firebase Storage quota was exceeded. Check project billing '
             'and quotas in the Firebase Console.';
       default:
         return 'Image upload failed in Firebase Storage '
-            '(\u0024{error.code}): \u0024{error.message ?? 'unknown error'}';
+            '(${error.code}): ${error.message ?? 'unknown error'}';
     }
   }
 
