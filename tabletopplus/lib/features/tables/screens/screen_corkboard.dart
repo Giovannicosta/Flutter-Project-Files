@@ -11,7 +11,6 @@ import '../../../screens/auth/screen_login_validation.dart';
 import '../data/table_repository.dart';
 import '../models/board_note.dart';
 import '../models/table_model.dart';
-import '../widgets/widget_sticky_note.dart';
 import '../data/board_canvas_repository.dart';
 import '../models/board_canvas_item.dart';
 import '../widgets/document_page_picker.dart';
@@ -31,8 +30,6 @@ class ScreenCorkboard extends ConsumerStatefulWidget {
 }
 
 class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
-  static const double boardWidth = 2000;
-  static const double boardHeight = 1450;
   final InfiniteBoardController _camera = InfiniteBoardController();
   final GlobalKey<InfiniteCorkboardCanvasState> _boardKey =
       GlobalKey<InfiniteCorkboardCanvasState>();
@@ -134,7 +131,6 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
     if (confirmed != true || !mounted) return;
     try {
       await ref.read(tableRepositoryProvider).deleteNote(widget.tableId, note.id);
-      _localPositions.remove(note.id);
     } catch (error) {
       _showError(error);
     }
