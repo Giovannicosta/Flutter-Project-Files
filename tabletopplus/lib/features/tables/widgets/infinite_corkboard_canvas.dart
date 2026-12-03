@@ -231,14 +231,16 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
               ListTile(
                 leading: const Icon(Icons.link),
                 title: Text('${_endpointLabel(link.source)} → ${_endpointLabel(link.target)}'),
-                trailing: IconButton(
-                  tooltip: 'Remove string',
-                  icon: const Icon(Icons.delete_outline),
-                  onPressed: () async {
-                    Navigator.pop(sheetContext);
-                    await _run(() => widget.onDeleteString(link.id));
-                  },
-                ),
+                trailing: _canEdit(link.createdBy)
+                    ? IconButton(
+                        tooltip: 'Remove string',
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: () async {
+                          Navigator.pop(sheetContext);
+                          await _run(() => widget.onDeleteString(link.id));
+                        },
+                      )
+                    : null,
               ),
           ],
         ),
