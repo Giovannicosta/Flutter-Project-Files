@@ -162,7 +162,7 @@ class DBUserProfile {
     if (!isPng && !isJpeg) return false;
 
     try {
-      final encoded = await compute(_compressProfileAvatar, bytes);
+      final encoded = await compute(compressProfileAvatarForFirestore, bytes);
       await _avatarDoc(uid).set({
         'bytes': Blob(encoded),
         'mimeType': 'image/jpeg',
@@ -218,7 +218,7 @@ class DBUserProfile {
 
 
 /// Called via compute() so resizing doesn't block the Flutter UI thread.
-Uint8List _compressProfileAvatar(Uint8List original) {
+Uint8List compressProfileAvatarForFirestore(Uint8List original) {
   final decoded = img.decodeImage(original, frame: 0);
   if (decoded == null) {
     throw const FormatException('Unable to decode the profile picture.');
