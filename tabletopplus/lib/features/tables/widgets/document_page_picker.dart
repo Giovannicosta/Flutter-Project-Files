@@ -41,7 +41,7 @@ class DocumentPagePicker {
               // Limit image resolution to keep storage and memory reasonable.
               final ratio = page.height / page.width;
               final result = await page.render(
-                width: 950,
+                width: 950.0,
                 height: 950 * ratio,
                 format: PdfPageImageFormat.png,
               );
