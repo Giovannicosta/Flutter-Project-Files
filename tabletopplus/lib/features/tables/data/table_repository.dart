@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../providers/provider_auth.dart';
 import '../models/board_note.dart';
+import '../models/table_achievement.dart';
 import '../models/table_model.dart';
 
 final tableRepositoryProvider = Provider<TableRepository>((ref) {
@@ -25,7 +26,7 @@ final boardNotesProvider = StreamProvider.family<List<BoardNote>, String>((ref, 
 });
 
 final tableAchievementsProvider =
-    StreamProvider.family<List<({String title, String body})>, String>((ref, tableId) {
+    StreamProvider.family<List<TableAchievement>, String>((ref, tableId) {
   return ref.watch(tableRepositoryProvider).watchAchievements(tableId);
 });
 
@@ -157,14 +158,12 @@ class TableRepository {
   CollectionReference<Map<String, dynamic>> _achievements(String tableId) =>
       _tables.doc(tableId).collection('achievements');
 
-  Stream<List<({String title, String body})>> watchAchievements(String tableId) =>
+  Stream<List<TableAchievement>> watchAchievements(String tableId) =>
       _achievements(tableId)
           .orderBy('createdAt', descending: true)
           .snapshots()
-          .map((snapshot) => snapshot.docs.map((document) {
-                final data = document.data();
-                return (title: data['title'] as String, body: data['body'] as String);
-              }).toList());
+          .map((snapshot) =>
+              snapshot.docs.map(TableAchievement.fromSnapshot).toList());
 
   Future<void> createAchievement({
     required String tableId,
@@ -176,8 +175,21 @@ class TableRepository {
       'body': body.trim(),
       'createdBy': _uid,
       'createdAt': FieldValue.serverTimestamp(),
+      'completed': false,
     });
   }
+
+  Future<void> setAchievementCompleted(
+    String tableId,
+    String achievementId, {
+    required bool completed,
+  }) =>
+      _achievements(tableId)
+          .doc(achievementId)
+          .update({'completed': completed});
+
+  Future<void> deleteAchievement(String tableId, String achievementId) =>
+      _achievements(tableId).doc(achievementId).delete();
 
   Future<String> createTable(String name) async {
     final normalized = name.trim();
