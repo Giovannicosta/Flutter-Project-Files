@@ -43,7 +43,7 @@ class DocumentPagePicker {
               final result = await page.render(
                 width: 950,
                 height: 950 * ratio,
-                format: PdfPageImageFormat.png,
+                format: PdfPageImageFormat.PNG,
               );
               if (result == null) throw StateError('Unable to render PDF page.');
               return result.bytes;
