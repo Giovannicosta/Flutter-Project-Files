@@ -667,18 +667,18 @@ class _BoardMediaSticker extends StatefulWidget {
   const _BoardMediaSticker({
     required this.item,
     required this.canEdit,
+    this.selected = false,
     required this.onDrag,
     required this.onDragEnd,
     required this.onTap,
-    required this.onDelete,
   });
 
   final BoardMediaItem item;
   final bool canEdit;
+  final bool selected;
   final ValueChanged<DragUpdateDetails> onDrag;
   final VoidCallback onDragEnd;
   final VoidCallback onTap;
-  final VoidCallback onDelete;
 
   @override
   State<_BoardMediaSticker> createState() => _BoardMediaStickerState();
@@ -709,7 +709,12 @@ class _BoardMediaStickerState extends State<_BoardMediaSticker> {
   Widget build(BuildContext context) {
     return Material(
       elevation: 6,
-      borderRadius: BorderRadius.circular(8),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: widget.selected
+            ? const BorderSide(color: Color(0xFF8B4E2E), width: 3)
+            : BorderSide.none,
+      ),
       clipBehavior: Clip.antiAlias,
       child: SizedBox(
         width: widget.item.width,
@@ -717,6 +722,7 @@ class _BoardMediaStickerState extends State<_BoardMediaSticker> {
         child: Column(
           children: [
             GestureDetector(
+              onTap: widget.onTap,
               onPanUpdate: widget.canEdit ? widget.onDrag : null,
               onPanEnd: widget.canEdit ? (_) => widget.onDragEnd() : null,
               child: Container(
@@ -736,12 +742,6 @@ class _BoardMediaStickerState extends State<_BoardMediaSticker> {
                         style: const TextStyle(fontSize: 12),
                       ),
                     ),
-                    if (widget.canEdit)
-                      IconButton(
-                        tooltip: 'Delete media',
-                        icon: const Icon(Icons.close, size: 18),
-                        onPressed: widget.onDelete,
-                      ),
                   ],
                 ),
               ),
