@@ -53,9 +53,6 @@ class InfiniteCorkboardCanvas extends StatefulWidget {
     required this.notes,
     required this.media,
     required this.strings,
-    required this.onCreateNote,
-    required this.onPickImage,
-    required this.onPickPdf,
     required this.onMoveNote,
     required this.onEditNote,
     required this.onDeleteNote,
@@ -71,9 +68,6 @@ class InfiniteCorkboardCanvas extends StatefulWidget {
   final List<BoardNote> notes;
   final List<BoardMediaItem> media;
   final List<BoardStringConnection> strings;
-  final Future<void> Function() onCreateNote;
-  final Future<void> Function() onPickImage;
-  final Future<void> Function() onPickPdf;
   final Future<void> Function(BoardNote, Offset) onMoveNote;
   final void Function(BoardNote) onEditNote;
   final void Function(BoardNote) onDeleteNote;
@@ -91,9 +85,9 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
   Offset _gestureWorldFocal = Offset.zero;
   final Map<String, Offset> _pendingNotes = {};
   final Map<String, Offset> _pendingMedia = {};
-  bool _menuOpen = false;
   bool _connectMode = false;
   String? _connectFrom;
+  String? _selectedEndpoint;
 
   @override
   void initState() {
@@ -122,6 +116,12 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
         _pendingMedia.remove(item.id);
       }
     }
+    // An item removed by another collaborator cannot remain selected.
+    if (_selectedEndpoint != null &&
+        !widget.notes.any((note) => 'n:${note.id}' == _selectedEndpoint) &&
+        !widget.media.any((item) => 'm:${item.id}' == _selectedEndpoint)) {
+      _selectedEndpoint = null;
+    }
   }
 
   @override
@@ -134,8 +134,6 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
     if (mounted) setState(() {});
   }
 
-  void toggleAddMenu() => setState(() => _menuOpen = !_menuOpen);
-
   void _snack(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -144,7 +142,6 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
   }
 
   Future<void> _run(Future<void> Function() fn) async {
-    setState(() => _menuOpen = false);
     try {
       await fn();
     } catch (error) {
@@ -196,6 +193,34 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
     }
   }
 
+  void _clearSelection() {
+    if (_selectedEndpoint == null && !_connectMode) return;
+    setState(() {
+      _selectedEndpoint = null;
+      _connectMode = false;
+      _connectFrom = null;
+    });
+  }
+
+  void _selectSticker(String endpoint) {
+    if (_connectMode) {
+      _chooseEndpoint(endpoint);
+    } else {
+      setState(() => _selectedEndpoint = endpoint);
+    }
+  }
+
+  void _beginConnection() {
+    final selected = _selectedEndpoint;
+    if (selected == null) return;
+    setState(() {
+      _connectMode = true;
+      _connectFrom = selected;
+      _selectedEndpoint = null;
+    });
+    _snack('Tap another sticker to connect the red string.');
+  }
+
   Future<void> _chooseEndpoint(String endpoint) async {
     if (!_connectMode) return;
     if (_connectFrom == null) {
@@ -215,8 +240,7 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
     await _run(() => widget.onAddString(first, endpoint));
   }
 
-  Future<void> _manageStrings() async {
-    setState(() => _menuOpen = false);
+  Future<void> manageConnections() async {
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -243,6 +267,70 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                     : null,
               ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _previewMedia(BoardMediaItem item) async {
+    final bytes = FirebaseStorage.instance.ref(item.storagePath)
+        .getData(10 * 1024 * 1024);
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Dialog(
+        insetPadding: const EdgeInsets.all(18),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      item.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(dialogContext).textTheme.titleMedium,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close preview',
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(dialogContext),
+                  ),
+                ],
+              ),
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(dialogContext).height * 0.72,
+                ),
+                child: FutureBuilder<Uint8List?>(
+                  future: bytes,
+                  builder: (context, snapshot) {
+                    if (snapshot.hasError) {
+                      return const Padding(
+                        padding: EdgeInsets.all(20),
+                        child: Text('Could not load the image.'),
+                      );
+                    }
+                    if (!snapshot.hasData) {
+                      return const Padding(
+                        padding: EdgeInsets.all(30),
+                        child: CircularProgressIndicator(),
+                      );
+                    }
+                    return InteractiveViewer(
+                      child: Image.memory(
+                        snapshot.data!,
+                        fit: BoxFit.contain,
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -294,6 +382,42 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
               _mediaPosition(item) + Offset(item.width / 2, item.height / 2);
         }
 
+        BoardNote? activeNote;
+        BoardMediaItem? activeMedia;
+        for (final note in widget.notes) {
+          if (_selectedEndpoint == 'n:${note.id}') {
+            activeNote = note;
+            break;
+          }
+        }
+        for (final item in widget.media) {
+          if (_selectedEndpoint == 'm:${item.id}') {
+            activeMedia = item;
+            break;
+          }
+        }
+        final selectionWorld = activeNote != null
+            ? _notePosition(activeNote)
+            : activeMedia != null
+                ? _mediaPosition(activeMedia)
+                : null;
+        final selectionScreen = selectionWorld == null
+            ? null
+            : camera.worldToScreen(selectionWorld);
+        final selectedHeight = activeNote != null
+            ? 184.0 * camera.zoom
+            : activeMedia != null
+                ? activeMedia.height * camera.zoom
+                : 0.0;
+        final canChangeSelection = activeNote != null
+            ? _canEdit(activeNote.createdBy)
+            : activeMedia != null && _canEdit(activeMedia.createdBy);
+        final selectedOnScreen = selectionScreen != null &&
+            selectionScreen.dx < view.width &&
+            selectionScreen!.dy < view.height &&
+            selectionScreen.dx > -300 &&
+            selectionScreen!.dy + selectedHeight > 0;
+
         return Listener(
           onPointerSignal: (signal) {
             if (signal is PointerScrollEvent) {
@@ -312,6 +436,7 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
               Positioned.fill(
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
+                  onTap: _clearSelection,
                   onScaleStart: (details) {
                     _gestureStartZoom = camera.zoom;
                     _gestureWorldFocal = camera.screenToWorld(details.localFocalPoint);
@@ -353,15 +478,22 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                   child: SizedBox(
                     width: 220 * camera.zoom,
                     height: 184 * camera.zoom,
-                    child: Transform.scale(
+                    child: OverflowBox(
                       alignment: Alignment.topLeft,
-                      scale: camera.zoom,
-                      child: GestureDetector(
-                        onTap: _connectMode
-                            ? () => _chooseEndpoint('n:${note.id}')
-                            : null,
+                      minWidth: 220,
+                      maxWidth: 220,
+                      minHeight: 184,
+                      maxHeight: 184,
+                      child: Transform.scale(
+                        alignment: Alignment.topLeft,
+                        scale: camera.zoom,
+                        child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => _selectSticker('n:${note.id}'),
                         child: WidgetStickyNote(
                           note: note,
+                          selected: _selectedEndpoint == 'n:${note.id}',
+                          showInlineActions: false,
                           canEdit: !_connectMode && _canEdit(note.createdBy),
                           canDelete: !_connectMode && _canEdit(note.createdBy),
                           onDragUpdate: (details) => _dragNote(note, details),
@@ -370,6 +502,7 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                           onDelete: () => widget.onDeleteNote(note),
                         ),
                       ),
+                    ),
                     ),
                   ),
                 ),
@@ -381,16 +514,93 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                   child: SizedBox(
                     width: item.width * camera.zoom,
                     height: item.height * camera.zoom,
-                    child: Transform.scale(
+                    child: OverflowBox(
                       alignment: Alignment.topLeft,
-                      scale: camera.zoom,
-                      child: _BoardMediaSticker(
+                      minWidth: item.width,
+                      maxWidth: item.width,
+                      minHeight: item.height,
+                      maxHeight: item.height,
+                      child: Transform.scale(
+                        alignment: Alignment.topLeft,
+                        scale: camera.zoom,
+                        child: _BoardMediaSticker(
                         item: item,
+                        selected: _selectedEndpoint == 'm:${item.id}',
                         canEdit: !_connectMode && _canEdit(item.createdBy),
-                        onTap: () => _chooseEndpoint('m:${item.id}'),
+                        onTap: () => _selectSticker('m:${item.id}'),
                         onDrag: (delta) => _dragMedia(item, delta),
                         onDragEnd: () => _finishMedia(item),
-                        onDelete: () => _run(() => widget.onDeleteMedia(item)),
+                      ),
+                    ),
+                    ),
+                  ),
+                ),
+              // Contextual actions stay attached to the selected sticker's
+              // visible screen position, not to the underlying world bitmap.
+              if (selectedOnScreen && !_connectMode)
+                Positioned(
+                  left: selectionScreen!.dx.clamp(
+                    8.0,
+                    (view.width - 198).clamp(8.0, double.infinity).toDouble(),
+                  ).toDouble(),
+                  top: (selectionScreen!.dy >= 56
+                          ? selectionScreen!.dy - 51
+                          : selectionScreen!.dy + selectedHeight + 7)
+                      .clamp(
+                        8.0,
+                        (view.height - 51).clamp(8.0, double.infinity).toDouble(),
+                      )
+                      .toDouble(),
+                  child: Material(
+                    key: const ValueKey('selected-sticker-actions'),
+                    color: const Color(0xFFFFF8EC),
+                    elevation: 7,
+                    shadowColor: const Color(0x552F241B),
+                    borderRadius: BorderRadius.circular(12),
+                    clipBehavior: Clip.antiAlias,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (activeNote != null && canChangeSelection)
+                            _selectionButton(
+                              icon: Icons.edit_outlined,
+                              tooltip: 'Edit note',
+                              onPressed: () => widget.onEditNote(activeNote!),
+                            ),
+                          if (activeMedia != null)
+                            _selectionButton(
+                              icon: Icons.zoom_in,
+                              tooltip: 'Preview image',
+                              onPressed: () => _previewMedia(activeMedia!),
+                            ),
+                          _selectionButton(
+                            icon: Icons.timeline_outlined,
+                            tooltip: 'Connect with string',
+                            onPressed: _beginConnection,
+                          ),
+                          if (canChangeSelection)
+                            _selectionButton(
+                              icon: Icons.delete_outline,
+                              tooltip: 'Delete sticker',
+                              onPressed: () {
+                                final note = activeNote;
+                                final item = activeMedia;
+                                _clearSelection();
+                                if (note != null) {
+                                  widget.onDeleteNote(note);
+                                } else if (item != null) {
+                                  _run(() => widget.onDeleteMedia(item));
+                                }
+                              },
+                            ),
+                          _selectionButton(
+                            icon: Icons.close,
+                            tooltip: 'Deselect sticker',
+                            onPressed: _clearSelection,
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -430,56 +640,6 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                 ),
               Positioned(
                 left: 12,
-                top: 12,
-                child: SafeArea(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      IconButton.filledTonal(
-                        tooltip: _menuOpen ? 'Close add menu' : 'Add to corkboard',
-                        onPressed: toggleAddMenu,
-                        icon: Icon(_menuOpen ? Icons.close : Icons.add),
-                        iconSize: 20,
-                        constraints: const BoxConstraints.tightFor(width: 42, height: 42),
-                      ),
-                      if (_menuOpen) ...[
-                        const SizedBox(width: 6),
-                        Material(
-                          elevation: 6,
-                          borderRadius: BorderRadius.circular(12),
-                          clipBehavior: Clip.antiAlias,
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(maxWidth: view.width - 78),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                _menuEntry(Icons.sticky_note_2_outlined, 'Sticky note',
-                                    () => _run(widget.onCreateNote)),
-                                _menuEntry(Icons.image_outlined, 'Image / GIF',
-                                    () => _run(widget.onPickImage)),
-                                _menuEntry(Icons.picture_as_pdf_outlined, 'Document page',
-                                    () => _run(widget.onPickPdf)),
-                                _menuEntry(Icons.timeline_outlined, 'Connect stickers',
-                                    () {
-                                      setState(() {
-                                        _menuOpen = false;
-                                        _connectFrom = null;
-                                        _connectMode = true;
-                                      });
-                                    }),
-                                _menuEntry(Icons.link_off_outlined, 'Remove string',
-                                    _manageStrings),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-              Positioned(
-                left: 12,
                 bottom: 12,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
@@ -500,12 +660,19 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
     );
   }
 
-  Widget _menuEntry(IconData icon, String label, VoidCallback callback) {
-    return ListTile(
-      dense: true,
-      leading: Icon(icon, size: 20),
-      title: Text(label),
-      onTap: callback,
+  Widget _selectionButton({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onPressed,
+  }) {
+    return IconButton(
+      icon: Icon(icon, size: 19),
+      tooltip: tooltip,
+      color: const Color(0xFF65442F),
+      visualDensity: VisualDensity.compact,
+      constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+      padding: const EdgeInsets.all(7),
+      onPressed: onPressed,
     );
   }
 }
@@ -514,18 +681,18 @@ class _BoardMediaSticker extends StatefulWidget {
   const _BoardMediaSticker({
     required this.item,
     required this.canEdit,
+    this.selected = false,
     required this.onDrag,
     required this.onDragEnd,
     required this.onTap,
-    required this.onDelete,
   });
 
   final BoardMediaItem item;
   final bool canEdit;
+  final bool selected;
   final ValueChanged<DragUpdateDetails> onDrag;
   final VoidCallback onDragEnd;
   final VoidCallback onTap;
-  final VoidCallback onDelete;
 
   @override
   State<_BoardMediaSticker> createState() => _BoardMediaStickerState();
@@ -556,7 +723,12 @@ class _BoardMediaStickerState extends State<_BoardMediaSticker> {
   Widget build(BuildContext context) {
     return Material(
       elevation: 6,
-      borderRadius: BorderRadius.circular(8),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: widget.selected
+            ? const BorderSide(color: Color(0xFF8B4E2E), width: 3)
+            : BorderSide.none,
+      ),
       clipBehavior: Clip.antiAlias,
       child: SizedBox(
         width: widget.item.width,
@@ -564,6 +736,7 @@ class _BoardMediaStickerState extends State<_BoardMediaSticker> {
         child: Column(
           children: [
             GestureDetector(
+              onTap: widget.onTap,
               onPanUpdate: widget.canEdit ? widget.onDrag : null,
               onPanEnd: widget.canEdit ? (_) => widget.onDragEnd() : null,
               child: Container(
@@ -583,12 +756,6 @@ class _BoardMediaStickerState extends State<_BoardMediaSticker> {
                         style: const TextStyle(fontSize: 12),
                       ),
                     ),
-                    if (widget.canEdit)
-                      IconButton(
-                        tooltip: 'Delete media',
-                        icon: const Icon(Icons.close, size: 18),
-                        onPressed: widget.onDelete,
-                      ),
                   ],
                 ),
               ),
