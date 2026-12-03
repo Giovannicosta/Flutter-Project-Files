@@ -414,21 +414,32 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                   child: SizedBox(
                     width: 220 * camera.zoom,
                     height: 184 * camera.zoom,
-                    child: Transform.scale(
-                      alignment: Alignment.topLeft,
-                      scale: camera.zoom,
-                      child: GestureDetector(
-                        onTap: _connectMode
-                            ? () => _chooseEndpoint('n:${note.id}')
-                            : null,
-                        child: WidgetStickyNote(
-                          note: note,
-                          canEdit: !_connectMode && _canEdit(note.createdBy),
-                          canDelete: !_connectMode && _canEdit(note.createdBy),
-                          onDragUpdate: (details) => _dragNote(note, details),
-                          onDragEnd: () => _finishNote(note),
-                          onEdit: () => widget.onEditNote(note),
-                          onDelete: () => widget.onDeleteNote(note),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(7),
+                        border: Border.all(
+                          color: _selectedEndpoint == 'n:${note.id}'
+                              ? const Color(0xFF704321)
+                              : Colors.transparent,
+                          width: 2.5,
+                        ),
+                      ),
+                      child: Transform.scale(
+                        alignment: Alignment.topLeft,
+                        scale: camera.zoom,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => _selectSticker('n:${note.id}'),
+                          child: WidgetStickyNote(
+                            note: note,
+                            canEdit: !_connectMode && _canEdit(note.createdBy),
+                            canDelete: !_connectMode && _canEdit(note.createdBy),
+                            showInlineActions: false,
+                            onDragUpdate: (details) => _dragNote(note, details),
+                            onDragEnd: () => _finishNote(note),
+                            onEdit: () => widget.onEditNote(note),
+                            onDelete: () => widget.onDeleteNote(note),
+                          ),
                         ),
                       ),
                     ),
@@ -442,19 +453,47 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                   child: SizedBox(
                     width: item.width * camera.zoom,
                     height: item.height * camera.zoom,
-                    child: Transform.scale(
-                      alignment: Alignment.topLeft,
-                      scale: camera.zoom,
-                      child: _BoardMediaSticker(
-                        item: item,
-                        canEdit: !_connectMode && _canEdit(item.createdBy),
-                        onTap: () => _chooseEndpoint('m:${item.id}'),
-                        onDrag: (delta) => _dragMedia(item, delta),
-                        onDragEnd: () => _finishMedia(item),
-                        onDelete: () => _run(() => widget.onDeleteMedia(item)),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(7),
+                        border: Border.all(
+                          color: _selectedEndpoint == 'm:${item.id}'
+                              ? const Color(0xFF704321)
+                              : Colors.transparent,
+                          width: 2.5,
+                        ),
+                      ),
+                      child: Transform.scale(
+                        alignment: Alignment.topLeft,
+                        scale: camera.zoom,
+                        child: _BoardMediaSticker(
+                          item: item,
+                          canEdit: !_connectMode && _canEdit(item.createdBy),
+                          showInlineActions: false,
+                          onTap: () => _selectSticker('m:${item.id}'),
+                          onDrag: (delta) => _dragMedia(item, delta),
+                          onDragEnd: () => _finishMedia(item),
+                          onDelete: () => _run(() => widget.onDeleteMedia(item)),
+                        ),
                       ),
                     ),
                   ),
+                ),
+              // One floating toolbar follows the selected sticker's
+              // current screen position, including while it is dragged.
+              if (!_connectMode &&
+                  selectedScreenRect != null &&
+                  selectedScreenRect.overlaps(Offset.zero & view))
+                Positioned(
+                  left: (selectedScreenRect.center.dx - 81)
+                      .clamp(8.0, (view.width - 170).clamp(8.0, double.infinity))
+                      .toDouble(),
+                  top: selectedScreenRect.top >= 58
+                      ? selectedScreenRect.top - 51
+                      : (selectedScreenRect.bottom + 6)
+                          .clamp(6.0, (view.height - 50).clamp(6.0, double.infinity))
+                          .toDouble(),
+                  child: _selectionToolbar(selectedNote, selectedMedia),
                 ),
               if (_connectMode)
                 Positioned(
@@ -489,56 +528,18 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                     ),
                   ),
                 ),
-              Positioned(
-                left: 12,
-                top: 12,
-                child: SafeArea(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      IconButton.filledTonal(
-                        tooltip: _menuOpen ? 'Close add menu' : 'Add to corkboard',
-                        onPressed: toggleAddMenu,
-                        icon: Icon(_menuOpen ? Icons.close : Icons.add),
-                        iconSize: 20,
-                        constraints: const BoxConstraints.tightFor(width: 42, height: 42),
-                      ),
-                      if (_menuOpen) ...[
-                        const SizedBox(width: 6),
-                        Material(
-                          elevation: 6,
-                          borderRadius: BorderRadius.circular(12),
-                          clipBehavior: Clip.antiAlias,
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(maxWidth: view.width - 78),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                _menuEntry(Icons.sticky_note_2_outlined, 'Sticky note',
-                                    () => _run(widget.onCreateNote)),
-                                _menuEntry(Icons.image_outlined, 'Image / GIF',
-                                    () => _run(widget.onPickImage)),
-                                _menuEntry(Icons.picture_as_pdf_outlined, 'Document page',
-                                    () => _run(widget.onPickPdf)),
-                                _menuEntry(Icons.timeline_outlined, 'Connect stickers',
-                                    () {
-                                      setState(() {
-                                        _menuOpen = false;
-                                        _connectFrom = null;
-                                        _connectMode = true;
-                                      });
-                                    }),
-                                _menuEntry(Icons.link_off_outlined, 'Remove string',
-                                    _manageStrings),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
+              // String management stays accessible, but creating items now
+              // happens exclusively through the bottom-center Add button.
+              if (widget.strings.isNotEmpty)
+                Positioned(
+                  left: 12,
+                  top: 12,
+                  child: IconButton.filledTonal(
+                    tooltip: 'Manage connections',
+                    onPressed: _manageStrings,
+                    icon: const Icon(Icons.link_outlined, size: 20),
                   ),
                 ),
-              ),
               Positioned(
                 left: 12,
                 bottom: 12,
@@ -561,14 +562,55 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
     );
   }
 
-  Widget _menuEntry(IconData icon, String label, VoidCallback callback) {
-    return ListTile(
-      dense: true,
-      leading: Icon(icon, size: 20),
-      title: Text(label),
-      onTap: callback,
+  Widget _selectionToolbar(BoardNote? note, BoardMediaItem? media) {
+    final canEdit = note != null
+        ? _canEdit(note.createdBy)
+        : media != null && _canEdit(media.createdBy);
+
+    return Material(
+      key: const ValueKey('selected-sticker-toolbar'),
+      elevation: 7,
+      color: Theme.of(context).colorScheme.surface,
+      borderRadius: BorderRadius.circular(13),
+      child: SizedBox(
+        width: 162,
+        height: 44,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (note != null && canEdit)
+              IconButton(
+                tooltip: 'Edit sticky note',
+                icon: const Icon(Icons.edit_outlined, size: 20),
+                visualDensity: VisualDensity.compact,
+                onPressed: () => widget.onEditNote(note),
+              ),
+            IconButton(
+              tooltip: 'Connect with string',
+              icon: const Icon(Icons.timeline_outlined, size: 20),
+              visualDensity: VisualDensity.compact,
+              onPressed: _connectSelected,
+            ),
+            if (canEdit)
+              IconButton(
+                tooltip: 'Delete sticker',
+                icon: const Icon(Icons.delete_outline, size: 20),
+                visualDensity: VisualDensity.compact,
+                onPressed: () {
+                  setState(() => _selectedEndpoint = null);
+                  if (note != null) {
+                    widget.onDeleteNote(note);
+                  } else if (media != null) {
+                    _run(() => widget.onDeleteMedia(media));
+                  }
+                },
+              ),
+          ],
+        ),
+      ),
     );
   }
+
 }
 
 class _BoardMediaSticker extends StatefulWidget {
@@ -579,6 +621,7 @@ class _BoardMediaSticker extends StatefulWidget {
     required this.onDragEnd,
     required this.onTap,
     required this.onDelete,
+    this.showInlineActions = true,
   });
 
   final BoardMediaItem item;
@@ -587,6 +630,7 @@ class _BoardMediaSticker extends StatefulWidget {
   final VoidCallback onDragEnd;
   final VoidCallback onTap;
   final VoidCallback onDelete;
+  final bool showInlineActions;
 
   @override
   State<_BoardMediaSticker> createState() => _BoardMediaStickerState();
@@ -625,6 +669,7 @@ class _BoardMediaStickerState extends State<_BoardMediaSticker> {
         child: Column(
           children: [
             GestureDetector(
+              onTap: widget.onTap,
               onPanUpdate: widget.canEdit ? widget.onDrag : null,
               onPanEnd: widget.canEdit ? (_) => widget.onDragEnd() : null,
               child: Container(
@@ -644,7 +689,7 @@ class _BoardMediaStickerState extends State<_BoardMediaSticker> {
                         style: const TextStyle(fontSize: 12),
                       ),
                     ),
-                    if (widget.canEdit)
+                    if (widget.canEdit && widget.showInlineActions)
                       IconButton(
                         tooltip: 'Delete media',
                         icon: const Icon(Icons.close, size: 18),
