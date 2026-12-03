@@ -573,18 +573,21 @@ class _CorkboardNavigationBarState extends State<_CorkboardNavigationBar> {
               child: const SizedBox.expand(),
             ),
           ),
-          Positioned(
-            top: 0,
-            left: 0,
-            width: popupWidth,
-            height: 83,
-            child: CompositedTransformFollower(
+          // Fill the overlay for correct hit testing after the follower
+          // is transformed to the button near the bottom of the screen.
+          Positioned.fill(
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: CompositedTransformFollower(
               link: _addButtonLink,
               showWhenUnlinked: false,
               targetAnchor: Alignment.topCenter,
               followerAnchor: Alignment.bottomCenter,
               offset: const Offset(0, -9),
-              child: Material(
+              child: SizedBox(
+                width: popupWidth,
+                height: 83,
+                child: Material(
                 key: const ValueKey('horizontal-sticker-popup'),
                 elevation: 9,
                 shadowColor: const Color(0x663A2819),
@@ -628,6 +631,8 @@ class _CorkboardNavigationBarState extends State<_CorkboardNavigationBar> {
               ),
             ),
           ),
+        ),
+      ),
         ],
       ),
     );
