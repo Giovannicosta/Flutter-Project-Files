@@ -457,6 +457,9 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
       onEditNote: _editNote,
       onDeleteNote: _deleteNote,
       onMoveMedia: _moveMedia,
+      onLoadMediaBytes: (item) =>
+          ref.read(boardCanvasRepositoryProvider)
+              .loadMediaBytes(widget.tableId, item),
       onDeleteMedia: _deleteMedia,
       onAddString: (source, target) =>
           ref.read(boardCanvasRepositoryProvider).addString(
