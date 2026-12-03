@@ -521,6 +521,76 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                     ),
                   ),
                 ),
+              // Contextual actions stay attached to the selected sticker's
+              // visible screen position, not to the underlying world bitmap.
+              if (selectedOnScreen && !_connectMode)
+                Positioned(
+                  left: selectionScreen!.dx.clamp(
+                    8.0,
+                    (view.width - 198).clamp(8.0, double.infinity).toDouble(),
+                  ).toDouble(),
+                  top: (selectionScreen.dy >= 56
+                          ? selectionScreen.dy - 51
+                          : selectionScreen.dy + selectedHeight + 7)
+                      .clamp(
+                        8.0,
+                        (view.height - 51).clamp(8.0, double.infinity).toDouble(),
+                      )
+                      .toDouble(),
+                  child: Material(
+                    key: const ValueKey('selected-sticker-actions'),
+                    color: const Color(0xFFFFF8EC),
+                    elevation: 7,
+                    shadowColor: const Color(0x552F241B),
+                    borderRadius: BorderRadius.circular(12),
+                    clipBehavior: Clip.antiAlias,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (activeNote != null && canChangeSelection)
+                            _selectionButton(
+                              icon: Icons.edit_outlined,
+                              tooltip: 'Edit note',
+                              onPressed: () => widget.onEditNote(activeNote!),
+                            ),
+                          if (activeMedia != null)
+                            _selectionButton(
+                              icon: Icons.zoom_in,
+                              tooltip: 'Preview image',
+                              onPressed: () => _previewMedia(activeMedia!),
+                            ),
+                          _selectionButton(
+                            icon: Icons.timeline_outlined,
+                            tooltip: 'Connect with string',
+                            onPressed: _beginConnection,
+                          ),
+                          if (canChangeSelection)
+                            _selectionButton(
+                              icon: Icons.delete_outline,
+                              tooltip: 'Delete sticker',
+                              onPressed: () {
+                                final note = activeNote;
+                                final item = activeMedia;
+                                _clearSelection();
+                                if (note != null) {
+                                  widget.onDeleteNote(note);
+                                } else if (item != null) {
+                                  _run(() => widget.onDeleteMedia(item));
+                                }
+                              },
+                            ),
+                          _selectionButton(
+                            icon: Icons.close,
+                            tooltip: 'Deselect sticker',
+                            onPressed: _clearSelection,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               if (_connectMode)
                 Positioned(
                   left: 12,
@@ -576,6 +646,21 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
     );
   }
 
+  Widget _selectionButton({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onPressed,
+  }) {
+    return IconButton(
+      icon: Icon(icon, size: 19),
+      tooltip: tooltip,
+      color: const Color(0xFF65442F),
+      visualDensity: VisualDensity.compact,
+      constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+      padding: const EdgeInsets.all(7),
+      onPressed: onPressed,
+    );
+  }
 }
 
 class _BoardMediaSticker extends StatefulWidget {
