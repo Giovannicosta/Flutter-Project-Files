@@ -102,33 +102,79 @@ service cloud.firestore {
 
       allow delete: if false;
 
-      match /achievements/{achievementId} {
-        function tableMember() {
-          return request.auth != null
-            && request.auth.uid in get(/databases/$(database)/documents/tables/$(tableId)).data.memberIds;
-        }
 
-        allow read: if tableMember();
-        allow create: if tableMember()
-          && request.resource.data.keys().hasOnly(['title', 'body', 'createdBy', 'createdAt'])
-          && request.resource.data.createdBy == request.auth.uid
-          && request.resource.data.createdAt == request.time
-          && request.resource.data.title is string
-          && request.resource.data.title.size() > 0
-          && request.resource.data.title.size() <= 80
-          && request.resource.data.body is string
-          && request.resource.data.body.size() <= 2000;
+      // Shared achievements: any member may create; only the table owner
+      // may complete or delete. Personal achievements belong to one member.
+      function achievementTableMember() {
+        return signedIn()
+          && request.auth.uid in get(
+               /databases/$(database)/documents/tables/$(tableId)
+             ).data.memberIds;
       }
 
-      // Small metadata documents; large media binaries stay in Cloud Storage.
+      function achievementTableOwner() {
+        return signedIn()
+          && request.auth.uid == get(
+               /databases/$(database)/documents/tables/$(tableId)
+             ).data.ownerId;
+      }
+
+      function validAchievementCreate() {
+        let data = request.resource.data;
+        return data.keys().hasOnly([
+                 'title', 'body', 'createdBy', 'createdAt', 'completed'
+               ])
+          && data.keys().hasAll(['title', 'body', 'createdBy', 'createdAt'])
+          && data.createdBy == request.auth.uid
+          && data.createdAt == request.time
+          && data.title is string
+          && data.title.size() > 0
+          && data.title.size() <= 80
+          && data.body is string
+          && data.body.size() <= 2000
+          && data.get('completed', false) == false;
+      }
+
+      function validAchievementCompletion() {
+        return request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['completed'])
+          && request.resource.data.completed is bool;
+      }
+
+      match /achievements/{achievementId} {
+        allow read: if achievementTableMember();
+        allow create: if achievementTableMember()
+          && validAchievementCreate();
+        allow update: if achievementTableOwner() && validAchievementCompletion();
+        allow delete: if achievementTableOwner();
+      }
+
+      match /personalAchievements/{uid}/items/{achievementId} {
+        function personalOwner() {
+          return achievementTableMember() && request.auth.uid == uid;
+        }
+
+        allow read: if personalOwner();
+        allow create: if personalOwner() && validAchievementCreate();
+        allow update: if personalOwner() && validAchievementCompletion();
+        allow delete: if false;
+      }
+
+
+      // Only small metadata records are stored in Firestore.
+      // The image/GIF/PDF-page bytes are stored in Firebase Storage.
       match /media/{mediaId} {
         function tableData() {
-          return get(/databases/$(database)/documents/tables/$(tableId)).data;
+          return get(
+            /databases/$(database)/documents/tables/$(tableId)
+          ).data;
         }
+
         function isMember() {
           return request.auth != null &&
             request.auth.uid in tableData().memberIds;
         }
+
         function canEdit() {
           return request.auth.uid == resource.data.createdBy ||
             request.auth.uid == tableData().ownerId ||
@@ -136,147 +182,33 @@ service cloud.firestore {
         }
 
         allow read: if isMember();
+
         allow create: if isMember()
           && request.resource.data.keys().hasOnly([
                'kind', 'storagePath', 'createdBy', 'label',
                'pageNumber', 'x', 'y', 'width', 'height', 'createdAt'
              ])
+          && request.resource.data.keys().hasAll([
+               'kind', 'storagePath', 'createdBy', 'label',
+               'x', 'y', 'width', 'height', 'createdAt'
+             ])
           && request.resource.data.createdBy == request.auth.uid
           && request.resource.data.kind in ['image', 'gif', 'documentPage']
           && request.resource.data.storagePath is string
           && request.resource.data.storagePath.matches(
-               '^tables/' + tableId + '/media/' + request.auth.uid + '/' +
-               mediaId + '[.](jpg|png|gif)
-          && request.resource.data.x is number
-          && request.resource.data.y is number
-          && request.resource.data.width is number
-          && request.resource.data.height is number
-          && request.resource.data.width > 0
-          && request.resource.data.height > 0
-          && request.resource.data.width <= 1000
-          && request.resource.data.height <= 1000
-          && request.resource.data.createdAt == request.time;
-        allow update: if isMember()
-          && canEdit()
-          && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['x', 'y'])
-          && request.resource.data.x is number
-          && request.resource.data.y is number;
-        allow delete: if isMember() && canEdit();
-      }
-
-      match /strings/{stringId} {
-        function tableData() {
-          return get(/databases/$(database)/documents/tables/$(tableId)).data;
-        }
-        function isMember() {
-          return request.auth != null &&
-            request.auth.uid in tableData().memberIds;
-        }
-
-        allow read: if isMember();
-        allow create: if isMember()
-          && request.resource.data.keys().hasOnly([
-              'source', 'target', 'createdBy', 'createdAt'
-          ])
-          && request.resource.data.createdBy == request.auth.uid
-          && request.resource.data.source is string
-          && request.resource.data.target is string
-          && request.resource.data.source != request.resource.data.target
-          && request.resource.data.source.matches('^(n|m):[A-Za-z0-9]{20}
-        function tableDoc() {
-          return get(/databases/$(database)/documents/tables/$(tableId)).data;
-        }
-        function tableMember() {
-          return request.auth != null
-            && request.auth.uid in tableDoc().memberIds;
-        }
-        function privileged() {
-          return request.auth.uid == tableDoc().ownerId
-            || request.auth.uid in tableDoc().get('moderatorIds', []);
-        }
-
-        allow read: if tableMember();
-        allow create: if tableMember()
-          && request.resource.data.createdBy == request.auth.uid;
-        allow update: if tableMember()
-          && request.resource.data.createdBy == resource.data.createdBy
-          && (resource.data.createdBy == request.auth.uid || privileged());
-        // All members can edit shared notes; only the creator or a moderator
-        // or owner may delete one.
-        allow delete: if tableMember()
-          && (resource.data.createdBy == request.auth.uid || privileged());
-      }
-    }
-  }
-}
-)
-          && request.resource.data.target.matches('^(n|m):[A-Za-z0-9]{20}
-        function tableDoc() {
-          return get(/databases/$(database)/documents/tables/$(tableId)).data;
-        }
-        function tableMember() {
-          return request.auth != null
-            && request.auth.uid in tableDoc().memberIds;
-        }
-        function privileged() {
-          return request.auth.uid == tableDoc().ownerId
-            || request.auth.uid in tableDoc().get('moderatorIds', []);
-        }
-
-        allow read: if tableMember();
-        allow create: if tableMember()
-          && request.resource.data.createdBy == request.auth.uid;
-        allow update: if tableMember()
-          && request.resource.data.createdBy == resource.data.createdBy
-          && (resource.data.createdBy == request.auth.uid || privileged());
-        // All members can edit shared notes; only the creator or a moderator
-        // or owner may delete one.
-        allow delete: if tableMember()
-          && (resource.data.createdBy == request.auth.uid || privileged());
-      }
-    }
-  }
-}
-)
-          && request.resource.data.createdAt == request.time;
-        allow update: if false;
-        allow delete: if isMember() && (
-          resource.data.createdBy == request.auth.uid ||
-          request.auth.uid == tableData().ownerId ||
-          request.auth.uid in tableData().get('moderatorIds', [])
-        );
-      }
-
-      match /notes/{noteId} {
-        function tableDoc() {
-          return get(/databases/$(database)/documents/tables/$(tableId)).data;
-        }
-        function tableMember() {
-          return request.auth != null
-            && request.auth.uid in tableDoc().memberIds;
-        }
-        function privileged() {
-          return request.auth.uid == tableDoc().ownerId
-            || request.auth.uid in tableDoc().get('moderatorIds', []);
-        }
-
-        allow read: if tableMember();
-        allow create: if tableMember()
-          && request.resource.data.createdBy == request.auth.uid;
-        allow update: if tableMember()
-          && request.resource.data.createdBy == resource.data.createdBy
-          && (resource.data.createdBy == request.auth.uid || privileged());
-        // All members can edit shared notes; only the creator or a moderator
-        // or owner may delete one.
-        allow delete: if tableMember()
-          && (resource.data.createdBy == request.auth.uid || privileged());
-      }
-    }
-  }
-}
-
+               '^tables/' + tableId + '/media/' + request.auth.uid +
+               '/' + mediaId + '[.](jpg|png|gif)$'
              )
+          && (request.resource.data.kind != 'gif' ||
+              request.resource.data.storagePath.matches('.*[.]gif'))
+          && (request.resource.data.kind != 'documentPage' ||
+              (request.resource.data.storagePath.matches('.*[.]png')
+               && request.resource.data.get('pageNumber', null) is int
+               && request.resource.data.pageNumber > 0))
+          && (request.resource.data.kind != 'image' ||
+              !request.resource.data.storagePath.matches('.*[.]gif'))
+          && request.resource.data.label is string
+          && request.resource.data.label.size() <= 100
           && request.resource.data.x is number
           && request.resource.data.y is number
           && request.resource.data.width is number
@@ -286,91 +218,52 @@ service cloud.firestore {
           && request.resource.data.width <= 1000
           && request.resource.data.height <= 1000
           && request.resource.data.createdAt == request.time;
-        allow update: if isMember()
-          && canEdit()
+
+        allow update: if isMember() && canEdit()
           && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['x', 'y'])
+              .hasOnly(['x', 'y'])
           && request.resource.data.x is number
           && request.resource.data.y is number;
+
         allow delete: if isMember() && canEdit();
       }
 
+      // Connections between note and media sticker document IDs.
       match /strings/{stringId} {
         function tableData() {
-          return get(/databases/$(database)/documents/tables/$(tableId)).data;
+          return get(
+            /databases/$(database)/documents/tables/$(tableId)
+          ).data;
         }
+
         function isMember() {
           return request.auth != null &&
             request.auth.uid in tableData().memberIds;
         }
 
         allow read: if isMember();
+
         allow create: if isMember()
           && request.resource.data.keys().hasOnly([
-              'source', 'target', 'createdBy', 'createdAt'
-          ])
+               'source', 'target', 'createdBy', 'createdAt'
+             ])
+          && request.resource.data.keys().hasAll([
+               'source', 'target', 'createdBy', 'createdAt'
+             ])
           && request.resource.data.createdBy == request.auth.uid
           && request.resource.data.source is string
           && request.resource.data.target is string
           && request.resource.data.source != request.resource.data.target
-          && request.resource.data.source.matches('^(n|m):[A-Za-z0-9]{20}
-        function tableDoc() {
-          return get(/databases/$(database)/documents/tables/$(tableId)).data;
-        }
-        function tableMember() {
-          return request.auth != null
-            && request.auth.uid in tableDoc().memberIds;
-        }
-        function privileged() {
-          return request.auth.uid == tableDoc().ownerId
-            || request.auth.uid in tableDoc().get('moderatorIds', []);
-        }
-
-        allow read: if tableMember();
-        allow create: if tableMember()
-          && request.resource.data.createdBy == request.auth.uid;
-        allow update: if tableMember()
-          && request.resource.data.createdBy == resource.data.createdBy
-          && (resource.data.createdBy == request.auth.uid || privileged());
-        // All members can edit shared notes; only the creator or a moderator
-        // or owner may delete one.
-        allow delete: if tableMember()
-          && (resource.data.createdBy == request.auth.uid || privileged());
-      }
-    }
-  }
-}
-)
-          && request.resource.data.target.matches('^(n|m):[A-Za-z0-9]{20}
-        function tableDoc() {
-          return get(/databases/$(database)/documents/tables/$(tableId)).data;
-        }
-        function tableMember() {
-          return request.auth != null
-            && request.auth.uid in tableDoc().memberIds;
-        }
-        function privileged() {
-          return request.auth.uid == tableDoc().ownerId
-            || request.auth.uid in tableDoc().get('moderatorIds', []);
-        }
-
-        allow read: if tableMember();
-        allow create: if tableMember()
-          && request.resource.data.createdBy == request.auth.uid;
-        allow update: if tableMember()
-          && request.resource.data.createdBy == resource.data.createdBy
-          && (resource.data.createdBy == request.auth.uid || privileged());
-        // All members can edit shared notes; only the creator or a moderator
-        // or owner may delete one.
-        allow delete: if tableMember()
-          && (resource.data.createdBy == request.auth.uid || privileged());
-      }
-    }
-  }
-}
-)
+          && request.resource.data.source.matches(
+               '^(n|m):[A-Za-z0-9]{20}$'
+             )
+          && request.resource.data.target.matches(
+               '^(n|m):[A-Za-z0-9]{20}$'
+             )
           && request.resource.data.createdAt == request.time;
+
         allow update: if false;
+
         allow delete: if isMember() && (
           resource.data.createdBy == request.auth.uid ||
           request.auth.uid == tableData().ownerId ||
@@ -397,8 +290,7 @@ service cloud.firestore {
         allow update: if tableMember()
           && request.resource.data.createdBy == resource.data.createdBy
           && (resource.data.createdBy == request.auth.uid || privileged());
-        // All members can edit shared notes; only the creator or a moderator
-        // or owner may delete one.
+        // A note's creator, a moderator or the owner can edit/delete it.
         allow delete: if tableMember()
           && (resource.data.createdBy == request.auth.uid || privileged());
       }
