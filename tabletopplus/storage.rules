@@ -10,6 +10,10 @@ service firebase.storage {
     }
 
     match /tables/{tableId}/media/{uploaderId}/{fileName} {
+      function tableData() {
+        return firestore.get(/databases/(default)/documents/tables/$(tableId)).data;
+      }
+
       allow get: if member(tableId);
       allow list: if false;
 
@@ -21,7 +25,11 @@ service firebase.storage {
         && fileName.matches('[A-Za-z0-9]{20}\\.(png|jpg|gif)');
 
       allow update: if false;
-      allow delete: if member(tableId) && request.auth.uid == uploaderId;
+      allow delete: if member(tableId) && (
+        request.auth.uid == uploaderId ||
+        request.auth.uid == tableData().ownerId ||
+        request.auth.uid in tableData().get('moderatorIds', [])
+      );
     }
   }
 }
