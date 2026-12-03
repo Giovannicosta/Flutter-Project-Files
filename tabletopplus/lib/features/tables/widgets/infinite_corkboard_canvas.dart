@@ -681,6 +681,7 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
   }
 }
 
+
 class _BoardMediaSticker extends StatefulWidget {
   const _BoardMediaSticker({
     required this.item,
@@ -721,78 +722,68 @@ class _BoardMediaStickerState extends State<_BoardMediaSticker> {
   void didUpdateWidget(covariant _BoardMediaSticker oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.item.id != widget.item.id ||
-        oldWidget.item.contentSource != widget.item.contentSource) _load();
+        oldWidget.item.contentSource != widget.item.contentSource) {
+      _load();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      elevation: 6,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(8),
-        side: widget.selected
-            ? const BorderSide(color: Color(0xFF8B4E2E), width: 3)
-            : BorderSide.none,
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: SizedBox(
-        width: widget.item.width,
-        height: widget.item.height,
-        child: Column(
+    return SizedBox(
+      width: widget.item.width,
+      height: widget.item.height,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        onPanUpdate: widget.canEdit ? widget.onDrag : null,
+        onPanEnd: widget.canEdit ? (_) => widget.onDragEnd() : null,
+        child: Stack(
+          fit: StackFit.expand,
           children: [
-            GestureDetector(
-              onTap: widget.onTap,
-              onPanUpdate: widget.canEdit ? widget.onDrag : null,
-              onPanEnd: widget.canEdit ? (_) => widget.onDragEnd() : null,
-              child: Container(
-                height: 36,
-                color: const Color(0xFFEEDCB6),
-                child: Row(
-                  children: [
-                    if (widget.canEdit)
-                      const Icon(Icons.drag_indicator, size: 19),
-                    Expanded(
-                      child: Text(
-                        widget.item.pageNumber == null
-                            ? widget.item.label
-                            : '${widget.item.label} • p.${widget.item.pageNumber}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 12),
+            // Only the image itself is displayed: no title bar, card or HUD.
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: FutureBuilder<Uint8List>(
+                future: _data,
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return Tooltip(
+                      message: '${snapshot.error}',
+                      child: const Center(
+                        child: Icon(Icons.broken_image_outlined),
+                      ),
+                    );
+                  }
+                  if (!snapshot.hasData) {
+                    return const Center(
+                      child: CircularProgressIndicator(),
+                    );
+                  }
+                  return Image.memory(
+                    snapshot.data!,
+                    width: widget.item.width,
+                    height: widget.item.height,
+                    fit: BoxFit.cover,
+                    gaplessPlayback: true,
+                    filterQuality: FilterQuality.medium,
+                  );
+                },
+              ),
+            ),
+            if (widget.selected)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: const Color(0xFF8B4E2E),
+                        width: 3,
                       ),
                     ),
-                  ],
+                  ),
                 ),
               ),
-            ),
-            Expanded(
-              child: GestureDetector(
-                onTap: widget.onTap,
-                child: FutureBuilder<Uint8List>(
-                  future: _data,
-                  builder: (context, snapshot) {
-                    if (snapshot.hasError) {
-                      return Tooltip(
-                        message: '${snapshot.error}',
-                        child: const Center(
-                          child: Icon(Icons.broken_image_outlined),
-                        ),
-                      );
-                    }
-                    if (!snapshot.hasData) {
-                      return const Center(child: CircularProgressIndicator());
-                    }
-                    return Image.memory(
-                      snapshot.data!,
-                      width: widget.item.width,
-                      height: widget.item.height - 36,
-                      fit: BoxFit.contain,
-                      gaplessPlayback: true,
-                    );
-                  },
-                ),
-              ),
-            ),
           ],
         ),
       ),
