@@ -48,8 +48,12 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
 
   void _showError(Object error) {
     if (!mounted) return;
+    final uploadIssue = error is BoardMediaUploadException;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Could not save change: $error')),
+      SnackBar(
+        content: Text(uploadIssue ? error.message : 'Could not save change: $error'),
+        duration: Duration(seconds: uploadIssue ? 10 : 4),
+      ),
     );
   }
 
@@ -487,7 +491,9 @@ class _BoardStickerOption {
   final IconData icon;
 }
 
-class _CorkboardNavigationBar extends StatelessWidget {
+/// A fixed bottom nav with a horizontal popup directly above its add button.
+/// The popup is an OverlayEntry so the corkboard does not change size.
+class _CorkboardNavigationBar extends StatefulWidget {
   const _CorkboardNavigationBar({
     required this.selectedTab,
     required this.onSelected,
@@ -500,25 +506,153 @@ class _CorkboardNavigationBar extends StatelessWidget {
   final VoidCallback? onAdd;
   final ValueChanged<_BoardStickerType>? onCreateBoardItem;
 
-  static const _boardOptions = <_BoardStickerOption>[
+  static const boardOptions = <_BoardStickerOption>[
     _BoardStickerOption(
-      _BoardStickerType.stickyNote, 'Sticky note', Icons.sticky_note_2_outlined,
+      _BoardStickerType.stickyNote, 'Sticky', Icons.sticky_note_2_outlined,
     ),
     _BoardStickerOption(
       _BoardStickerType.image, 'Image / GIF', Icons.image_outlined,
     ),
     _BoardStickerOption(
-      _BoardStickerType.document, 'Document page (PDF)', Icons.picture_as_pdf_outlined,
+      _BoardStickerType.document, 'Document', Icons.picture_as_pdf_outlined,
     ),
   ];
+
+  @override
+  State<_CorkboardNavigationBar> createState() =>
+      _CorkboardNavigationBarState();
+}
+
+class _CorkboardNavigationBarState extends State<_CorkboardNavigationBar> {
+  final LayerLink _addButtonLink = LayerLink();
+  OverlayEntry? _popup;
+
+  static const Color _popupBackground = Color(0xFFFFF6E6);
+  static const Color _popupForeground = Color(0xFF4B3223);
+  static const Color _popupAccent = Color(0xFFC97358);
+
+  @override
+  void didUpdateWidget(covariant _CorkboardNavigationBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.selectedTab != oldWidget.selectedTab ||
+        widget.onCreateBoardItem == null) {
+      _dismissPopup();
+    }
+  }
+
+  @override
+  void dispose() {
+    _dismissPopup();
+    super.dispose();
+  }
+
+  void _dismissPopup() {
+    final entry = _popup;
+    _popup = null;
+    entry?.remove();
+    entry?.dispose();
+  }
+
+  void _chooseItem(_BoardStickerType type) {
+    _dismissPopup();
+    widget.onCreateBoardItem?.call(type);
+  }
+
+  void _togglePopup() {
+    if (widget.onCreateBoardItem == null) return;
+    if (_popup != null) {
+      _dismissPopup();
+      return;
+    }
+
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final popupWidth = (screenWidth - 20).clamp(0.0, 332.0).toDouble();
+    _popup = OverlayEntry(
+      builder: (overlayContext) => Stack(
+        children: [
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: _dismissPopup,
+              child: const SizedBox.expand(),
+            ),
+          ),
+          // Fill the overlay for correct hit testing after the follower
+          // is transformed to the button near the bottom of the screen.
+          Positioned.fill(
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: CompositedTransformFollower(
+              link: _addButtonLink,
+              showWhenUnlinked: false,
+              targetAnchor: Alignment.topCenter,
+              followerAnchor: Alignment.bottomCenter,
+              offset: const Offset(0, -9),
+              child: SizedBox(
+                width: popupWidth,
+                height: 83,
+                child: Material(
+                key: const ValueKey('horizontal-sticker-popup'),
+                elevation: 9,
+                shadowColor: const Color(0x663A2819),
+                color: _popupBackground,
+                borderRadius: BorderRadius.circular(15),
+                clipBehavior: Clip.antiAlias,
+                child: Row(
+                  children: [
+                    for (final option in _CorkboardNavigationBar.boardOptions)
+                      Expanded(
+                        child: InkWell(
+                          key: ValueKey('add-${option.kind.name}'),
+                          onTap: () => _chooseItem(option.kind),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 3, vertical: 10,
+                            ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(option.icon, size: 22, color: _popupAccent),
+                                const SizedBox(height: 5),
+                                Text(
+                                  option.label,
+                                  maxLines: 1,
+                                  textAlign: TextAlign.center,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: _popupForeground,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+        ],
+      ),
+    );
+    Overlay.of(context).insert(_popup!);
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final background = isDark ? const Color(0xFF2B2522) : const Color(0xFFF8F5F0);
-    final accent = isDark ? const Color(0xFFF1A78F) : const Color(0xFFA7513C);
-    final inactive = isDark ? const Color(0xFFBFB7B0) : const Color(0xFF626861);
+    final background =
+        isDark ? const Color(0xFF2B2522) : const Color(0xFFF8F5F0);
+    final accent =
+        isDark ? const Color(0xFFF1A78F) : const Color(0xFFA7513C);
+    final inactive =
+        isDark ? const Color(0xFFBFB7B0) : const Color(0xFF626861);
 
     return Material(
       color: background,
@@ -538,7 +672,7 @@ class _CorkboardNavigationBar extends StatelessWidget {
                 Expanded(
                   child: _buildTab(
                     tab,
-                    selectedTab == tab ? accent : inactive,
+                    widget.selectedTab == tab ? accent : inactive,
                     theme.textTheme.labelSmall,
                   ),
                 ),
@@ -551,88 +685,39 @@ class _CorkboardNavigationBar extends StatelessWidget {
   }
 
   Widget _buildAddButton() {
-    final isBoard = selectedTab == _CorkboardTab.board;
-    final enabled = isBoard ? onCreateBoardItem != null : onAdd != null;
-
-    Widget surface() => Material(
-      color: enabled ? const Color(0xFFC97358) : const Color(0xFF956D61),
-      borderRadius: BorderRadius.circular(22),
-      elevation: 5,
-      clipBehavior: Clip.antiAlias,
-      child: SizedBox(
-        width: 64,
-        height: 64,
-        child: Center(
-          child: Icon(
-            Icons.add,
-            color: Colors.white,
-            size: 32,
-          ),
-        ),
-      ),
-    );
+    final isBoard = widget.selectedTab == _CorkboardTab.board;
+    final enabled =
+        isBoard ? widget.onCreateBoardItem != null : widget.onAdd != null;
 
     return Align(
       alignment: Alignment.topCenter,
       child: Padding(
         padding: const EdgeInsets.only(top: 4),
-        child: isBoard
-            ? PopupMenuButton<_BoardStickerType>(
-                key: const ValueKey('bottom-add-sticker-menu'),
-                tooltip: 'Choose a corkboard sticker',
-                enabled: enabled,
-                position: PopupMenuPosition.over,
-                offset: const Offset(0, -12),
-                color: const Color(0xFFFFFAF1),
-                elevation: 8,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                constraints: const BoxConstraints(
-                  minWidth: 184,
-                  maxWidth: 214,
-                ),
-                onSelected: onCreateBoardItem,
-                itemBuilder: (context) => [
-                  for (final option in _boardOptions)
-                    PopupMenuItem<_BoardStickerType>(
-                      value: option.kind,
-                      height: 46,
-                      child: Row(
-                        children: [
-                          Icon(option.icon, size: 20, color: const Color(0xFF82583B)),
-                          const SizedBox(width: 12),
-                          Flexible(
-                            child: Text(
-                              option.label,
-                              style: const TextStyle(fontSize: 13),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
-                child: surface(),
-              )
-            : Tooltip(
-                message: selectedTab.addLabel,
-                child: Material(
-                  color: enabled
-                      ? const Color(0xFFC97358)
-                      : const Color(0xFF956D61),
-                  borderRadius: BorderRadius.circular(22),
-                  elevation: 5,
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: onAdd,
-                    child: const SizedBox(
-                      width: 64,
-                      height: 64,
-                      child: Icon(Icons.add, color: Colors.white, size: 32),
-                    ),
-                  ),
+        child: CompositedTransformTarget(
+          link: _addButtonLink,
+          child: Tooltip(
+            message: isBoard ? 'Add a sticker' : widget.selectedTab.addLabel,
+            child: Material(
+              color: enabled
+                  ? const Color(0xFFC97358)
+                  : const Color(0xFF956D61),
+              borderRadius: BorderRadius.circular(22),
+              elevation: 5,
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                key: const ValueKey('bottom-add-button'),
+                onTap: enabled
+                    ? (isBoard ? _togglePopup : widget.onAdd)
+                    : null,
+                child: const SizedBox(
+                  width: 64,
+                  height: 64,
+                  child: Icon(Icons.add, color: Colors.white, size: 32),
                 ),
               ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -640,9 +725,12 @@ class _CorkboardNavigationBar extends StatelessWidget {
   Widget _buildTab(_CorkboardTab tab, Color color, TextStyle? labelStyle) {
     return Semantics(
       button: true,
-      selected: selectedTab == tab,
+      selected: widget.selectedTab == tab,
       child: InkWell(
-        onTap: () => onSelected(tab),
+        onTap: () {
+          _dismissPopup();
+          widget.onSelected(tab);
+        },
         child: Padding(
           padding: const EdgeInsets.fromLTRB(2, 10, 2, 0),
           child: Column(

@@ -24,6 +24,15 @@ final boardStringsProvider =
   return ref.watch(boardCanvasRepositoryProvider).watchStrings(tableId);
 });
 
+/// Friendly error that identifies a Storage configuration problem without
+/// leaking Firebase Auth IDs or internal file paths into the corkboard UI.
+class BoardMediaUploadException implements Exception {
+  const BoardMediaUploadException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
 class BoardCanvasRepository {
   BoardCanvasRepository(this.db, this.storage, this.auth);
 
@@ -35,6 +44,34 @@ class BoardCanvasRepository {
     final id = auth.currentUser?.uid;
     if (id == null) throw StateError('Sign in before changing the corkboard.');
     return id;
+  }
+
+  /// Storage errors need different remedies from Firestore permission errors.
+  /// In particular, an object-not-found upload must not be retried endlessly.
+  static String describeUploadError(FirebaseException error, String bucket) {
+    final bucketName = bucket.isEmpty ? '(not configured)' : bucket;
+    switch (error.code) {
+      case 'object-not-found':
+      case 'bucket-not-found':
+      case 'no-default-bucket':
+        return 'Image upload could not find its Firebase Storage location '
+            '(${error.code}). Check Firebase Console > Storage > Files: '
+            'the bucket should be "$bucketName". '
+            'Enable Storage if it is not set up, then verify the configured '
+            'bucket and redeploy storage.rules. No image was added.';
+      case 'unauthorized':
+      case 'permission-denied':
+      case 'unauthenticated':
+        return 'Image upload was blocked by Firebase Storage '
+            '(${error.code}). Check that you are signed in, belong to '
+            'this table, and have deployed storage.rules.';
+      case 'quota-exceeded':
+        return 'Firebase Storage quota was exceeded. Check project billing '
+            'and quotas in the Firebase Console.';
+      default:
+        return 'Image upload failed in Firebase Storage '
+            '(${error.code}): ${error.message ?? 'unknown error'}';
+    }
   }
 
   CollectionReference<Map<String, dynamic>> media(String tableId) =>
@@ -79,10 +116,25 @@ class BoardCanvasRepository {
     final ref = media(tableId).doc();
     final storagePath = 'tables/$tableId/media/$uid/${ref.id}.$ext';
     final object = storage.ref(storagePath);
-    await object.putData(
-      bytes,
-      SettableMetadata(contentType: contentType),
-    );
+
+    // The upload must succeed before a Firestore metadata record is created.
+    // A missing bucket/object is a Storage setup error, not a Firestore error.
+    try {
+      final snapshot = await object.putData(
+        bytes,
+        SettableMetadata(contentType: contentType),
+      );
+      if (snapshot.state != TaskState.success) {
+        throw const BoardMediaUploadException(
+          'The image upload did not finish. Please try again.',
+        );
+      }
+    } on FirebaseException catch (error) {
+      throw BoardMediaUploadException(
+        describeUploadError(error, storage.bucket),
+      );
+    }
+
     try {
       await ref.set({
         'kind': kind.name,
