@@ -28,7 +28,7 @@ class InfiniteBoardController extends ChangeNotifier {
   }
 
   void setView({required Offset centerAt, required double newZoom, required Offset focalPoint}) {
-    zoom = newZoom.clamp(0.25, 3.0);
+    zoom = newZoom.clamp(0.25, 3.0).toDouble();
     origin = centerAt - focalPoint / zoom;
     notifyListeners();
   }
