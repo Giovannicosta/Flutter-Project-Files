@@ -108,13 +108,12 @@ class BoardCanvasRepository {
 
   Future<void> removeMedia(String tableId, BoardMediaItem item) async {
     await media(tableId).doc(item.id).delete();
-    // Only the original uploader can delete the blob under Storage rules.
-    if (item.createdBy == uid && item.storagePath.isNotEmpty) {
+    if (item.storagePath.isNotEmpty) {
       try {
         await storage.ref(item.storagePath).delete();
       } on FirebaseException {
-        // The metadata has already been removed. Storage cleanup can
-        // additionally be handled by a trusted scheduled backend job.
+        // The metadata has already been removed. A scheduled trusted
+        // cleanup job can collect any orphaned Storage objects.
       }
     }
   }
