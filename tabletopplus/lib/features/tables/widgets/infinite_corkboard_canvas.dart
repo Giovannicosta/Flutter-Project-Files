@@ -91,7 +91,7 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
   Offset _gestureWorldFocal = Offset.zero;
   final Map<String, Offset> _pendingNotes = {};
   final Map<String, Offset> _pendingMedia = {};
-  bool _menuOpen = false;
+  String? _selectedEndpoint;
   bool _connectMode = false;
   String? _connectFrom;
 
@@ -122,6 +122,13 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
         _pendingMedia.remove(item.id);
       }
     }
+    // If another user deletes the selected sticker, remove stale selection.
+    final selection = _selectedEndpoint;
+    if (selection != null &&
+        !widget.notes.any((note) => 'n:${note.id}' == selection) &&
+        !widget.media.any((item) => 'm:${item.id}' == selection)) {
+      _selectedEndpoint = null;
+    }
   }
 
   @override
@@ -134,8 +141,6 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
     if (mounted) setState(() {});
   }
 
-  void toggleAddMenu() => setState(() => _menuOpen = !_menuOpen);
-
   void _snack(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -144,7 +149,6 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
   }
 
   Future<void> _run(Future<void> Function() fn) async {
-    setState(() => _menuOpen = false);
     try {
       await fn();
     } catch (error) {
@@ -157,11 +161,41 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
       widget.table.isOwner(widget.uid) ||
       widget.table.isModerator(widget.uid);
 
+  /// Selection is ephemeral UI state and never writes to Firestore.
+  void _selectSticker(String endpoint) {
+    if (_connectMode) {
+      _chooseEndpoint(endpoint);
+      return;
+    }
+    setState(() => _selectedEndpoint = endpoint);
+  }
+
+  void _deselect() {
+    if (_selectedEndpoint == null && !_connectMode) return;
+    setState(() {
+      _selectedEndpoint = null;
+      _connectMode = false;
+      _connectFrom = null;
+    });
+  }
+
+  void _connectSelected() {
+    final chosen = _selectedEndpoint;
+    if (chosen == null) return;
+    setState(() {
+      _selectedEndpoint = null;
+      _connectFrom = chosen;
+      _connectMode = true;
+    });
+    _snack('Now tap another sticker to connect them.');
+  }
+
   Offset _notePosition(BoardNote n) => _pendingNotes[n.id] ?? Offset(n.x, n.y);
   Offset _mediaPosition(BoardMediaItem m) => _pendingMedia[m.id] ?? Offset(m.x, m.y);
 
   void _dragNote(BoardNote note, DragUpdateDetails details) {
     setState(() {
+      _selectedEndpoint = 'n:${note.id}';
       _pendingNotes[note.id] =
           _notePosition(note) + details.delta / widget.controller.zoom;
     });
@@ -180,6 +214,7 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
 
   void _dragMedia(BoardMediaItem item, DragUpdateDetails details) {
     setState(() {
+      _selectedEndpoint = 'm:${item.id}';
       _pendingMedia[item.id] =
           _mediaPosition(item) + details.delta / widget.controller.zoom;
     });
@@ -216,7 +251,6 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
   }
 
   Future<void> _manageStrings() async {
-    setState(() => _menuOpen = false);
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -284,6 +318,32 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
               .overlaps(visible);
         }).toList();
 
+        BoardNote? selectedNote;
+        BoardMediaItem? selectedMedia;
+        final selectedId = _selectedEndpoint;
+        if (selectedId != null) {
+          for (final note in widget.notes) {
+            if (selectedId == 'n:${note.id}') selectedNote = note;
+          }
+          for (final item in widget.media) {
+            if (selectedId == 'm:${item.id}') selectedMedia = item;
+          }
+        }
+        Rect? selectedScreenRect;
+        if (selectedNote != null) {
+          final position = camera.worldToScreen(_notePosition(selectedNote));
+          selectedScreenRect = Rect.fromLTWH(
+            position.dx, position.dy, 220 * camera.zoom, 184 * camera.zoom,
+          );
+        } else if (selectedMedia != null) {
+          final position = camera.worldToScreen(_mediaPosition(selectedMedia));
+          selectedScreenRect = Rect.fromLTWH(
+            position.dx, position.dy,
+            selectedMedia.width * camera.zoom,
+            selectedMedia.height * camera.zoom,
+          );
+        }
+
         final endpoints = <String, Offset>{};
         for (final note in widget.notes) {
           endpoints['n:${note.id}'] =
@@ -312,6 +372,7 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
               Positioned.fill(
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
+                  onTap: _deselect,
                   onScaleStart: (details) {
                     _gestureStartZoom = camera.zoom;
                     _gestureWorldFocal = camera.screenToWorld(details.localFocalPoint);
