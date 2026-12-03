@@ -1,4 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -10,7 +11,10 @@ import '../../../screens/auth/screen_login_validation.dart';
 import '../data/table_repository.dart';
 import '../models/board_note.dart';
 import '../models/table_model.dart';
-import '../widgets/widget_sticky_note.dart';
+import '../data/board_canvas_repository.dart';
+import '../models/board_canvas_item.dart';
+import '../widgets/document_page_picker.dart';
+import '../widgets/infinite_corkboard_canvas.dart';
 import '../widgets/table_members_drawer.dart';
 
 class ScreenCorkboard extends ConsumerStatefulWidget {
@@ -26,11 +30,9 @@ class ScreenCorkboard extends ConsumerStatefulWidget {
 }
 
 class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
-  static const double boardWidth = 2000;
-  static const double boardHeight = 1450;
-  final TransformationController _transform = TransformationController();
-  final Map<String, Offset> _localPositions = {};
-  Size _viewportSize = const Size(400, 600);
+  final InfiniteBoardController _camera = InfiniteBoardController();
+  final GlobalKey<InfiniteCorkboardCanvasState> _boardKey =
+      GlobalKey<InfiniteCorkboardCanvasState>();
   int _noteCount = 0;
   // Avoid retrying a rejected name update on every rebuild. The attempt
   // can run again after the screen is reopened or the profile name changes.
@@ -40,7 +42,7 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
 
   @override
   void dispose() {
-    _transform.dispose();
+    _camera.dispose();
     super.dispose();
   }
 
@@ -49,34 +51,6 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Could not save change: $error')),
     );
-  }
-
-  void _updateNotePosition(BoardNote note, DragUpdateDetails details) {
-    final old = _localPositions[note.id] ?? Offset(note.x, note.y);
-    final scale = _transform.value.getMaxScaleOnAxis();
-    setState(() {
-      _localPositions[note.id] = Offset(
-        (old.dx + details.delta.dx / scale).clamp(0.0, boardWidth - 240.0).toDouble(),
-        (old.dy + details.delta.dy / scale).clamp(0.0, boardHeight - 190.0).toDouble(),
-      );
-    });
-  }
-
-  Future<void> _finishMovingNote(BoardNote note) async {
-    final position = _localPositions[note.id];
-    if (position == null) return;
-    try {
-      await ref.read(tableRepositoryProvider).moveNote(
-        widget.tableId,
-        note.id,
-        position.dx,
-        position.dy,
-      );
-      // Keep the local position until the realtime snapshot catches up.
-    } catch (error) {
-      if (mounted) setState(() => _localPositions.remove(note.id));
-      _showError(error);
-    }
   }
 
   Future<void> _onAdd(ScaffoldState scaffold) async {
@@ -90,6 +64,7 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
     try {
       switch (_selectedTab) {
         case _CorkboardTab.board:
+          _boardKey.currentState?.toggleAddMenu();
         case _CorkboardTab.myNotes:
           await _createNote();
         case _CorkboardTab.achievements:
@@ -113,9 +88,7 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
   Future<void> _createNote() async {
     final draft = await _showNoteEditor(context);
     if (draft == null || !mounted) return;
-    final center = _transform.toScene(
-      Offset(_viewportSize.width / 2, _viewportSize.height / 2),
-    );
+    final center = _camera.center;
     final spread = (_noteCount % 5) * 18.0;
     await ref.read(tableRepositoryProvider).createNote(
       tableId: widget.tableId,
@@ -158,7 +131,6 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
     if (confirmed != true || !mounted) return;
     try {
       await ref.read(tableRepositoryProvider).deleteNote(widget.tableId, note.id);
-      _localPositions.remove(note.id);
     } catch (error) {
       _showError(error);
     }
@@ -249,7 +221,7 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
           if (onBoard)
             IconButton(
               tooltip: 'Reset zoom',
-              onPressed: () => _transform.value = Matrix4.identity(),
+              onPressed: _camera.reset,
               icon: const Icon(Icons.center_focus_strong),
             ),
           Builder(
@@ -335,109 +307,135 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
     );
   }
 
+  Future<void> _pickBoardImage() async {
+    final files = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['png', 'jpg', 'jpeg', 'gif'],
+      withData: true,
+    );
+    if (files == null || !mounted) return;
+    final file = files.files.first;
+    final bytes = file.bytes;
+    if (bytes == null) throw StateError('Unable to read the selected image.');
+    final lower = file.name.toLowerCase();
+    await ref.read(boardCanvasRepositoryProvider).addMedia(
+      tableId: widget.tableId,
+      bytes: bytes,
+      filename: file.name,
+      kind: lower.endsWith('.gif') ? BoardMediaKind.gif : BoardMediaKind.image,
+      x: _camera.center.dx - 120,
+      y: _camera.center.dy - 100,
+    );
+  }
+
+  Future<void> _pickDocumentPage() async {
+    final selected = await DocumentPagePicker.pickPdfPage(context);
+    if (selected == null || !mounted) return;
+    await ref.read(boardCanvasRepositoryProvider).addMedia(
+      tableId: widget.tableId,
+      bytes: selected.imageBytes,
+      filename: selected.filename,
+      kind: BoardMediaKind.documentPage,
+      pageNumber: selected.pageNumber,
+      x: _camera.center.dx - 120,
+      y: _camera.center.dy - 150,
+    );
+  }
+
+  Future<void> _moveMedia(BoardMediaItem item, Offset position) =>
+      ref.read(boardCanvasRepositoryProvider).moveMedia(
+        widget.tableId, item.id, position.dx, position.dy,
+      );
+
+  Future<void> _deleteMedia(BoardMediaItem item) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete this image?'),
+        content: const Text('This removes the sticker for everyone in this table.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await ref.read(boardCanvasRepositoryProvider).removeMedia(widget.tableId, item);
+  }
+
   Widget _buildCanvas(
     AsyncValue<List<BoardNote>> notesAsync,
     TableModel table,
     String uid,
   ) {
-    return notesAsync.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (error, _) => Center(
+    final mediaAsync = ref.watch(boardMediaProvider(widget.tableId));
+    final stringsAsync = ref.watch(boardStringsProvider(widget.tableId));
+
+    if (notesAsync.isLoading || mediaAsync.isLoading || stringsAsync.isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    final error = notesAsync.asError?.error ??
+        mediaAsync.asError?.error ?? stringsAsync.asError?.error;
+    if (error != null) {
+      return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('Could not load notes: $error', textAlign: TextAlign.center),
+              Text('Unable to load corkboard: $error', textAlign: TextAlign.center),
               const SizedBox(height: 12),
               OutlinedButton(
-                onPressed: () => ref.invalidate(boardNotesProvider(widget.tableId)),
+                onPressed: () {
+                  ref.invalidate(boardNotesProvider(widget.tableId));
+                  ref.invalidate(boardMediaProvider(widget.tableId));
+                  ref.invalidate(boardStringsProvider(widget.tableId));
+                },
                 child: const Text('Retry'),
               ),
             ],
           ),
         ),
-      ),
-      data: (notes) {
-        _noteCount = notes.length;
-        // Clear pending offsets when Firestore confirms the saved position.
-        for (final note in notes) {
-          final pending = _localPositions[note.id];
-          if (pending != null &&
-              (pending.dx - note.x).abs() < 0.01 &&
-              (pending.dy - note.y).abs() < 0.01) {
-            _localPositions.remove(note.id);
-          }
-        }
-        return LayoutBuilder(
-          builder: (context, constraints) {
-            _viewportSize = Size(constraints.maxWidth, constraints.maxHeight);
-            return Stack(
-              children: [
-                InteractiveViewer(
-                  transformationController: _transform,
-                  constrained: false,
-                  minScale: 0.45,
-                  maxScale: 2.5,
-                  boundaryMargin: const EdgeInsets.all(350),
-                  child: SizedBox(
-                    width: boardWidth,
-                    height: boardHeight,
-                    child: Stack(
-                      children: [
-                        const Positioned.fill(child: CustomPaint(painter: _BoardBackground())),
-                        for (final note in notes)
-                          Positioned(
-                            key: ValueKey(note.id),
-                            left: (_localPositions[note.id]?.dx ?? note.x),
-                            top: (_localPositions[note.id]?.dy ?? note.y),
-                            child: WidgetStickyNote(
-                              note: note,
-                              canEdit: note.createdBy == uid ||
-                                  table.isOwner(uid) || table.isModerator(uid),
-                              canDelete: note.createdBy == uid ||
-                                  table.isOwner(uid) || table.isModerator(uid),
-                              onDragUpdate: (details) => _updateNotePosition(note, details),
-                              onDragEnd: () => _finishMovingNote(note),
-                              onEdit: () => _editNote(note),
-                              onDelete: () => _deleteNote(note),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-                if (notes.isEmpty)
-                  const Positioned(
-                    left: 20,
-                    top: 20,
-                    right: 20,
-                    child: IgnorePointer(
-                      child: Text('Your corkboard is empty. Tap + to add the first note.'),
-                    ),
-                  ),
-                Positioned(
-                  left: 12,
-                  right: 12,
-                  bottom: 12,
-                  child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(color: Color(0xDDFCF8EF), borderRadius: BorderRadius.all(Radius.circular(6))),
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                        child: Text('Drag background to pan · Pinch/scroll to zoom · Drag note header to move',
-                            style: TextStyle(color: Colors.black87, fontSize: 11)),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            );
-          },
-        );
-      },
+      );
+    }
+
+    final notes = notesAsync.asData?.value ?? const <BoardNote>[];
+    final media = mediaAsync.asData?.value ?? const <BoardMediaItem>[];
+    final strings = stringsAsync.asData?.value ?? const <BoardStringConnection>[];
+    _noteCount = notes.length;
+
+    return InfiniteCorkboardCanvas(
+      key: _boardKey,
+      controller: _camera,
+      table: table,
+      uid: uid,
+      notes: notes,
+      media: media,
+      strings: strings,
+      onCreateNote: _createNote,
+      onPickImage: _pickBoardImage,
+      onPickPdf: _pickDocumentPage,
+      onMoveNote: (note, position) =>
+          ref.read(tableRepositoryProvider).moveNote(
+              widget.tableId, note.id, position.dx, position.dy),
+      onEditNote: _editNote,
+      onDeleteNote: _deleteNote,
+      onMoveMedia: _moveMedia,
+      onDeleteMedia: _deleteMedia,
+      onAddString: (source, target) =>
+          ref.read(boardCanvasRepositoryProvider).addString(
+              tableId: widget.tableId, source: source, target: target),
+      onDeleteString: (id) =>
+          ref.read(boardCanvasRepositoryProvider).removeString(widget.tableId, id),
     );
   }
+
 }
 
 enum _CorkboardTab {
