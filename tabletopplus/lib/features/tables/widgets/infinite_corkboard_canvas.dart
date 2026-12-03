@@ -53,9 +53,6 @@ class InfiniteCorkboardCanvas extends StatefulWidget {
     required this.notes,
     required this.media,
     required this.strings,
-    required this.onCreateNote,
-    required this.onPickImage,
-    required this.onPickPdf,
     required this.onMoveNote,
     required this.onEditNote,
     required this.onDeleteNote,
@@ -71,9 +68,6 @@ class InfiniteCorkboardCanvas extends StatefulWidget {
   final List<BoardNote> notes;
   final List<BoardMediaItem> media;
   final List<BoardStringConnection> strings;
-  final Future<void> Function() onCreateNote;
-  final Future<void> Function() onPickImage;
-  final Future<void> Function() onPickPdf;
   final Future<void> Function(BoardNote, Offset) onMoveNote;
   final void Function(BoardNote) onEditNote;
   final void Function(BoardNote) onDeleteNote;
@@ -91,9 +85,9 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
   Offset _gestureWorldFocal = Offset.zero;
   final Map<String, Offset> _pendingNotes = {};
   final Map<String, Offset> _pendingMedia = {};
-  bool _menuOpen = false;
   bool _connectMode = false;
   String? _connectFrom;
+  String? _selectedEndpoint;
 
   @override
   void initState() {
@@ -122,6 +116,12 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
         _pendingMedia.remove(item.id);
       }
     }
+    // An item removed by another collaborator cannot remain selected.
+    if (_selectedEndpoint != null &&
+        !widget.notes.any((note) => 'n:${note.id}' == _selectedEndpoint) &&
+        !widget.media.any((item) => 'm:${item.id}' == _selectedEndpoint)) {
+      _selectedEndpoint = null;
+    }
   }
 
   @override
@@ -134,8 +134,6 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
     if (mounted) setState(() {});
   }
 
-  void toggleAddMenu() => setState(() => _menuOpen = !_menuOpen);
-
   void _snack(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -144,7 +142,6 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
   }
 
   Future<void> _run(Future<void> Function() fn) async {
-    setState(() => _menuOpen = false);
     try {
       await fn();
     } catch (error) {
@@ -196,6 +193,34 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
     }
   }
 
+  void _clearSelection() {
+    if (_selectedEndpoint == null && !_connectMode) return;
+    setState(() {
+      _selectedEndpoint = null;
+      _connectMode = false;
+      _connectFrom = null;
+    });
+  }
+
+  void _selectSticker(String endpoint) {
+    if (_connectMode) {
+      _chooseEndpoint(endpoint);
+    } else {
+      setState(() => _selectedEndpoint = endpoint);
+    }
+  }
+
+  void _beginConnection() {
+    final selected = _selectedEndpoint;
+    if (selected == null) return;
+    setState(() {
+      _connectMode = true;
+      _connectFrom = selected;
+      _selectedEndpoint = null;
+    });
+    _snack('Tap another sticker to connect the red string.');
+  }
+
   Future<void> _chooseEndpoint(String endpoint) async {
     if (!_connectMode) return;
     if (_connectFrom == null) {
@@ -215,8 +240,7 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
     await _run(() => widget.onAddString(first, endpoint));
   }
 
-  Future<void> _manageStrings() async {
-    setState(() => _menuOpen = false);
+  Future<void> manageConnections() async {
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
