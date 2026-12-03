@@ -142,7 +142,7 @@ class _ScreenProfileSetupState extends ConsumerState<ScreenProfileSetup> {
   }
 
   ////////////////////////////////////////////////////////////////
-  // Upload profile image to Firebase Storage
+  // Save compressed profile image in Firestore (no Cloud Storage needed)
   ////////////////////////////////////////////////////////////////
   Future<void> uploadProfileImage() async {
     final bytes = pickedImage;
