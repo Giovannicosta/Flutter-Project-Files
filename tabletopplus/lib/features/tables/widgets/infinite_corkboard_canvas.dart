@@ -309,9 +309,12 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                   future: bytes,
                   builder: (context, snapshot) {
                     if (snapshot.hasError) {
-                      return const Padding(
-                        padding: EdgeInsets.all(20),
-                        child: Text('Could not load the image.'),
+                      return Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Text(
+                          'Could not load this sticker: ${snapshot.error}',
+                          textAlign: TextAlign.center,
+                        ),
                       );
                     }
                     if (!snapshot.hasData) {
@@ -769,7 +772,12 @@ class _BoardMediaStickerState extends State<_BoardMediaSticker> {
                   future: _data,
                   builder: (context, snapshot) {
                     if (snapshot.hasError) {
-                      return const Center(child: Icon(Icons.broken_image_outlined));
+                      return Tooltip(
+                        message: '${snapshot.error}',
+                        child: const Center(
+                          child: Icon(Icons.broken_image_outlined),
+                        ),
+                      );
                     }
                     if (!snapshot.hasData) {
                       return const Center(child: CircularProgressIndicator());
