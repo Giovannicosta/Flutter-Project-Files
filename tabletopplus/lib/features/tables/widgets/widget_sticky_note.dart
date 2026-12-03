@@ -13,6 +13,7 @@ class WidgetStickyNote extends StatelessWidget {
     required this.onDelete,
     this.canEdit = true,
     this.canDelete = true,
+    this.showInlineActions = true,
   });
 
   final BoardNote note;
@@ -22,6 +23,7 @@ class WidgetStickyNote extends StatelessWidget {
   final VoidCallback onDelete;
   final bool canEdit;
   final bool canDelete;
+  final bool showInlineActions;
 
   @override
   Widget build(BuildContext context) {
@@ -53,14 +55,14 @@ class WidgetStickyNote extends StatelessWidget {
                         style: const TextStyle(color: Colors.black87, fontWeight: FontWeight.bold),
                       ),
                     ),
-                    if (canEdit)
+                    if (showInlineActions && canEdit)
                       IconButton(
                         tooltip: 'Edit note',
                         onPressed: onEdit,
                         icon: const Icon(Icons.edit_outlined, size: 17, color: Colors.black87),
                         visualDensity: VisualDensity.compact,
                       ),
-                    if (canDelete)
+                    if (showInlineActions && canDelete)
                       PopupMenuButton<String>(
                       tooltip: 'Note actions',
                       icon: const Icon(Icons.more_vert, color: Colors.black87, size: 18),
