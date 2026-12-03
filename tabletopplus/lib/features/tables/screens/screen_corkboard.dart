@@ -10,11 +10,13 @@ import '../../../providers/provider_user_profile.dart';
 import '../../../screens/auth/screen_login_validation.dart';
 import '../data/table_repository.dart';
 import '../models/board_note.dart';
+import '../models/table_achievement.dart';
 import '../models/table_model.dart';
 import '../data/board_canvas_repository.dart';
 import '../models/board_canvas_item.dart';
 import '../widgets/document_page_picker.dart';
 import '../widgets/infinite_corkboard_canvas.dart';
+import '../widgets/widget_achievement_tile.dart';
 import '../widgets/table_members_drawer.dart';
 
 class ScreenCorkboard extends ConsumerStatefulWidget {
@@ -38,6 +40,7 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
   // can run again after the screen is reopened or the profile name changes.
   String? _lastMemberNameSyncAttemptKey;
   _CorkboardTab _selectedTab = _CorkboardTab.board;
+  String? _openAchievementId;
   bool _adding = false;
 
   @override
@@ -273,7 +276,9 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
           switch (_selectedTab) {
             _CorkboardTab.board => const SizedBox.shrink(),
             _CorkboardTab.myNotes => _buildMyNotes(notesAsync, uid),
-            _CorkboardTab.achievements => _buildAchievements(),
+            _CorkboardTab.achievements => _buildAchievements(
+              canManage: table.isOwner(uid),
+            ),
             _CorkboardTab.table => const SizedBox.shrink(),
           },
         ],
@@ -281,7 +286,10 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
       bottomNavigationBar: Builder(
         builder: (barContext) => _CorkboardNavigationBar(
           selectedTab: _selectedTab,
-          onSelected: (tab) => setState(() => _selectedTab = tab),
+          onSelected: (tab) => setState(() {
+            _selectedTab = tab;
+            _openAchievementId = null;
+          }),
           onAdd: _adding ? null : () => _onAdd(Scaffold.of(barContext)),
           onCreateBoardItem: _adding ? null : _createBoardSticker,
         ),
@@ -315,7 +323,51 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
     );
   }
 
-  Widget _buildAchievements() {
+
+  Future<void> _toggleAchievementCompletion(TableAchievement achievement) async {
+    setState(() => _openAchievementId = null);
+    try {
+      await ref.read(tableRepositoryProvider).setAchievementCompleted(
+        widget.tableId,
+        achievement.id,
+        completed: !achievement.completed,
+      );
+    } catch (error) {
+      _showError(error);
+    }
+  }
+
+  Future<void> _deleteAchievement(TableAchievement achievement) async {
+    setState(() => _openAchievementId = null);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete achievement?'),
+        content: Text('Are you sure you want to delete "${achievement.title}"?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await ref.read(tableRepositoryProvider).deleteAchievement(
+        widget.tableId,
+        achievement.id,
+      );
+    } catch (error) {
+      _showError(error);
+    }
+  }
+
+  Widget _buildAchievements({required bool canManage}) {
     final achievements = ref.watch(tableAchievementsProvider(widget.tableId));
     return achievements.when(
       loading: () => const Center(child: CircularProgressIndicator()),
@@ -329,10 +381,19 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
           itemCount: items.length,
           itemBuilder: (context, index) {
             final item = items[index];
-            return ListTile(
-              leading: const Icon(Icons.workspace_premium_outlined),
-              title: Text(item.title),
-              subtitle: item.body.isEmpty ? null : Text(item.body),
+            return AchievementTile(
+              key: ValueKey(item.id),
+              achievement: item,
+              actionsOpen: canManage && _openAchievementId == item.id,
+              onActionsChanged: canManage
+                  ? (open) => setState(
+                      () => _openAchievementId = open ? item.id : null,
+                    )
+                  : null,
+              onToggleCompletion: canManage
+                  ? () => _toggleAchievementCompletion(item)
+                  : null,
+              onDelete: canManage ? () => _deleteAchievement(item) : null,
             );
           },
         );
