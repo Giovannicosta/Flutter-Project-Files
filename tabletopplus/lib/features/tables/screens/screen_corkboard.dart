@@ -64,7 +64,7 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
     try {
       switch (_selectedTab) {
         case _CorkboardTab.board:
-          _boardKey.currentState?.toggleAddMenu();
+          break;
         case _CorkboardTab.myNotes:
           await _createNote();
         case _CorkboardTab.achievements:
@@ -77,6 +77,27 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
           );
         case _CorkboardTab.table:
           break;
+      }
+    } catch (error) {
+      _showError(error);
+    } finally {
+      if (mounted) setState(() => _adding = false);
+    }
+  }
+
+  /// Handle a choice from the bottom-center Add menu. All additions use
+  /// the existing repository/Storage workflows and appear on the shared board.
+  Future<void> _addBoardItem(_BoardAddItem item) async {
+    if (_adding) return;
+    setState(() => _adding = true);
+    try {
+      switch (item) {
+        case _BoardAddItem.stickyNote:
+          await _createNote();
+        case _BoardAddItem.imageGif:
+          await _pickBoardImage();
+        case _BoardAddItem.documentPage:
+          await _pickDocumentPage();
       }
     } catch (error) {
       _showError(error);
@@ -251,6 +272,9 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
           selectedTab: _selectedTab,
           onSelected: (tab) => setState(() => _selectedTab = tab),
           onAdd: _adding ? null : () => _onAdd(Scaffold.of(barContext)),
+          onBoardAdd: _selectedTab == _CorkboardTab.board && !_adding
+              ? _addBoardItem
+              : null,
         ),
       ),
     );
@@ -438,6 +462,17 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
 
 }
 
+/// Register additional board objects here as the canvas grows.
+enum _BoardAddItem {
+  stickyNote('Sticky note', Icons.sticky_note_2_outlined),
+  imageGif('Image / GIF', Icons.image_outlined),
+  documentPage('Document page (PDF)', Icons.picture_as_pdf_outlined);
+
+  const _BoardAddItem(this.label, this.icon);
+  final String label;
+  final IconData icon;
+}
+
 enum _CorkboardTab {
   board('Board', Icons.note_alt_outlined, 'Add note'),
   myNotes('My notes', Icons.description_outlined, 'Add note'),
@@ -456,11 +491,13 @@ class _CorkboardNavigationBar extends StatelessWidget {
     required this.selectedTab,
     required this.onSelected,
     required this.onAdd,
+    required this.onBoardAdd,
   });
 
   final _CorkboardTab selectedTab;
   final ValueChanged<_CorkboardTab> onSelected;
   final VoidCallback? onAdd;
+  final ValueChanged<_BoardAddItem>? onBoardAdd;
 
   @override
   Widget build(BuildContext context) {
@@ -501,34 +538,65 @@ class _CorkboardNavigationBar extends StatelessWidget {
   }
 
   Widget _buildAddButton() {
-    final label = selectedTab.addLabel;
+    final isBoard = selectedTab == _CorkboardTab.board;
+    final enabled = isBoard ? onBoardAdd != null : onAdd != null;
+
+    Widget addSurface() => Material(
+          elevation: 5,
+          color: enabled ? const Color(0xFFC97358) : const Color(0xFF956D61),
+          borderRadius: BorderRadius.circular(20),
+          clipBehavior: Clip.antiAlias,
+          child: const SizedBox(
+            width: 60,
+            height: 60,
+            child: Icon(Icons.add, color: Colors.white, size: 30),
+          ),
+        );
+
     return Align(
       alignment: Alignment.topCenter,
       child: Padding(
         padding: const EdgeInsets.only(top: 4),
-        child: Tooltip(
-          message: label,
-          excludeFromSemantics: true,
-          child: Semantics(
-            label: label,
-            button: true,
-            enabled: onAdd != null,
-            child: Material(
-              color: onAdd == null ? const Color(0xFF956D61) : const Color(0xFFC97358),
-              borderRadius: BorderRadius.circular(22),
-              elevation: 5,
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: onAdd,
-                child: const SizedBox(
-                  width: 64,
-                  height: 64,
-                  child: Icon(Icons.add, color: Colors.white, size: 32),
+        child: isBoard
+            // Popup is anchored above the existing center button, not at
+            // the top-left of the corkboard.
+            ? PopupMenuButton<_BoardAddItem>(
+                tooltip: 'Choose corkboard sticker',
+                enabled: enabled,
+                position: PopupMenuPosition.over,
+                offset: const Offset(0, -165),
+                elevation: 7,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                constraints: const BoxConstraints(
+                  minWidth: 185,
+                  maxWidth: 220,
+                ),
+                onSelected: (choice) => onBoardAdd?.call(choice),
+                itemBuilder: (context) => [
+                  for (final choice in _BoardAddItem.values)
+                    PopupMenuItem<_BoardAddItem>(
+                      value: choice,
+                      child: Row(
+                        children: [
+                          Icon(choice.icon, size: 21),
+                          const SizedBox(width: 12),
+                          Flexible(child: Text(choice.label)),
+                        ],
+                      ),
+                    ),
+                ],
+                child: addSurface(),
+              )
+            : Tooltip(
+                message: selectedTab.addLabel,
+                child: InkWell(
+                  onTap: onAdd,
+                  borderRadius: BorderRadius.circular(20),
+                  child: addSurface(),
                 ),
               ),
-            ),
-          ),
-        ),
       ),
     );
   }
