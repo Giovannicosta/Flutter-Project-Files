@@ -1,14 +1,18 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/widgets.dart';
 
-/// Media stickers are metadata only. Binary data is stored in Firebase Storage.
+/// Board metadata is streamed; the image/GIF bytes live in a separate
+/// Firestore mediaBlobs document and are fetched only when the item is visible.
 enum BoardMediaKind { image, gif, documentPage }
 
 class BoardMediaItem {
   const BoardMediaItem({
     required this.id,
     required this.kind,
-    required this.storagePath,
+    this.storagePath = '',
+    this.contentSource = 'firestore',
+    this.mimeType = '',
+    this.byteLength = 0,
     required this.createdBy,
     required this.x,
     required this.y,
@@ -20,7 +24,13 @@ class BoardMediaItem {
 
   final String id;
   final BoardMediaKind kind;
+  /// Legacy (read-only) Firebase Storage reference from older board versions.
   final String storagePath;
+  /// New stickers use 'firestore'; legacy entries use 'storage'.
+  final String contentSource;
+  final String mimeType;
+  final int byteLength;
+  bool get isFirestoreContent => contentSource == 'firestore';
   final String createdBy;
   final double x;
   final double y;
@@ -43,6 +53,12 @@ class BoardMediaItem {
         _ => BoardMediaKind.image,
       },
       storagePath: data['storagePath'] as String? ?? '',
+      contentSource: data['contentSource'] as String? ??
+          ((data['storagePath'] as String? ?? '').isNotEmpty
+              ? 'storage'
+              : 'firestore'),
+      mimeType: data['mimeType'] as String? ?? '',
+      byteLength: (data['byteLength'] as num?)?.toInt() ?? 0,
       createdBy: data['createdBy'] as String? ?? '',
       x: (data['x'] as num?)?.toDouble() ?? 0,
       y: (data['y'] as num?)?.toDouble() ?? 0,
