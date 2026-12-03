@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -528,7 +530,7 @@ class _BoardMediaSticker extends StatefulWidget {
 }
 
 class _BoardMediaStickerState extends State<_BoardMediaSticker> {
-  late Future<String> _url;
+  late Future<Uint8List> _data;
 
   @override
   void initState() {
@@ -537,7 +539,9 @@ class _BoardMediaStickerState extends State<_BoardMediaSticker> {
   }
 
   void _load() {
-    _url = FirebaseStorage.instance.ref(widget.item.storagePath).getDownloadURL();
+    _data = FirebaseStorage.instance.ref(widget.item.storagePath)
+        .getData(10 * 1024 * 1024)
+        .then((bytes) => bytes ?? (throw StateError('Image not found.')));
   }
 
   @override
@@ -590,8 +594,8 @@ class _BoardMediaStickerState extends State<_BoardMediaSticker> {
             Expanded(
               child: GestureDetector(
                 onTap: widget.onTap,
-                child: FutureBuilder<String>(
-                  future: _url,
+                child: FutureBuilder<Uint8List>(
+                  future: _data,
                   builder: (context, snapshot) {
                     if (snapshot.hasError) {
                       return const Center(child: Icon(Icons.broken_image_outlined));
@@ -599,7 +603,7 @@ class _BoardMediaStickerState extends State<_BoardMediaSticker> {
                     if (!snapshot.hasData) {
                       return const Center(child: CircularProgressIndicator());
                     }
-                    return Image.network(
+                    return Image.memory(
                       snapshot.data!,
                       width: widget.item.width,
                       height: widget.item.height - 36,
