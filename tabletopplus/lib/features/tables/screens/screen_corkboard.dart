@@ -136,16 +136,10 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
     }
     final pin = await pickActiveDocument(context, links);
     if (pin == null || !mounted) return;
-    final center = _camera.center;
-    final spread = (_noteCount % 5) * 18.0;
-    await ref.read(tableRepositoryProvider).createNote(
-      tableId: widget.tableId,
+    await _pinCompendiumReference(
       title: pin.title,
-      body: 'Open in Google Docs',
+      body: 'Shared Google Doc from the DM Compendium',
       documentUrl: pin.url,
-      colorValue: noteColorValues[3],
-      x: center.dx - 110 + spread,
-      y: center.dy - 92 + spread,
     );
   }
 
@@ -165,6 +159,21 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
     final safeBody =
         body.length > 2000 ? body.substring(0, 2000) : body;
 
+    // Newly pinned references should appear above existing corkboard stickers.
+    final currentNotes =
+        ref.read(boardNotesProvider(widget.tableId)).asData?.value ??
+            const <BoardNote>[];
+    final currentMedia =
+        ref.read(boardMediaProvider(widget.tableId)).asData?.value ??
+            const <BoardMediaItem>[];
+    var topLayer = 0;
+    for (final note in currentNotes) {
+      if (note.zIndex > topLayer) topLayer = note.zIndex;
+    }
+    for (final item in currentMedia) {
+      if (item.zIndex > topLayer) topLayer = item.zIndex;
+    }
+
     await ref.read(tableRepositoryProvider).createNote(
       tableId: widget.tableId,
       title: safeTitle,
@@ -173,6 +182,7 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
       colorValue: documentUrl == null
           ? noteColorValues.first
           : noteColorValues[3],
+      zIndex: topLayer + 1,
       x: center.dx - 110 + spread,
       y: center.dy - 92 + spread,
     );
