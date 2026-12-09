@@ -12,6 +12,8 @@ import '../data/table_repository.dart';
 import '../models/board_note.dart';
 import '../models/table_achievement.dart';
 import '../models/table_model.dart';
+import '../models/table_note_page.dart';
+import '../widgets/table_note_pages.dart';
 import '../data/board_canvas_repository.dart';
 import '../models/board_canvas_item.dart';
 import '../widgets/document_page_picker.dart';
@@ -41,6 +43,7 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
   // can run again after the screen is reopened or the profile name changes.
   String? _lastMemberNameSyncAttemptKey;
   _CorkboardTab _selectedTab = _CorkboardTab.board;
+  bool _showPages = false;
   String? _openAchievementId;
   bool _adding = false;
 
@@ -69,7 +72,11 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
         case _CorkboardTab.board:
           break;
         case _CorkboardTab.myNotes:
-          await _createNote();
+          if (_showPages) {
+            await _createPage();
+          } else {
+            await _createNote();
+          }
         case _CorkboardTab.achievements:
           final draft = await _showNoteEditor(context, achievement: true);
           if (draft == null || !mounted) return;
@@ -138,6 +145,59 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
       x: center.dx - 110 + spread,
       y: center.dy - 92 + spread,
     );
+  }
+
+  Future<void> _createPage() async {
+    final draft = await showTablePageEditor(context);
+    if (draft == null || !mounted) return;
+    await ref.read(tableRepositoryProvider).createPage(
+      tableId: widget.tableId,
+      title: draft.title,
+      body: draft.body,
+    );
+  }
+
+  Future<void> _editPage(TableNotePage page) async {
+    final draft = await showTablePageEditor(context, initial: page);
+    if (draft == null || !mounted) return;
+    try {
+      await ref.read(tableRepositoryProvider).updatePage(
+        tableId: widget.tableId,
+        pageId: page.id,
+        title: draft.title,
+        body: draft.body,
+      );
+    } catch (error) {
+      _showError(error);
+    }
+  }
+
+  Future<void> _deletePage(TableNotePage page) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete writing page?'),
+        content: Text('"${page.title}" will be removed from your Notes.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await ref.read(tableRepositoryProvider).deletePage(
+        widget.tableId, page.id,
+      );
+    } catch (error) {
+      _showError(error);
+    }
   }
 
   Future<void> _createNote() async {
@@ -305,7 +365,11 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
             _CorkboardTab.achievements => _buildAchievements(
               canManage: table.isOwner(uid),
             ),
-            _CorkboardTab.documents => TableDocuments(tableId: widget.tableId),
+            _CorkboardTab.documents => TableDocuments(
+              tableId: widget.tableId,
+              uid: uid,
+              canManage: table.isOwner(uid) || table.isModerator(uid),
+            ),
           },
         ],
       ),
@@ -324,6 +388,45 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
   }
 
   Widget _buildMyNotes(AsyncValue<List<BoardNote>> notes, String uid) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+          child: SegmentedButton<bool>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(
+                value: false,
+                icon: Icon(Icons.sticky_note_2_outlined),
+                label: Text('Sticky notes'),
+              ),
+              ButtonSegment(
+                value: true,
+                icon: Icon(Icons.auto_stories_outlined),
+                label: Text('Pages'),
+              ),
+            ],
+            selected: {_showPages},
+            onSelectionChanged: (next) =>
+                setState(() => _showPages = next.first),
+          ),
+        ),
+        Expanded(
+          child: _showPages
+              ? TableNotePages(
+                  tableId: widget.tableId,
+                  uid: uid,
+                  onNewPage: () => _createPage().catchError(_showError),
+                  onEditPage: _editPage,
+                  onDeletePage: _deletePage,
+                )
+              : _buildStickyNotes(notes, uid),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStickyNotes(AsyncValue<List<BoardNote>> notes, String uid) {
     return notes.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (_, _) => const Center(child: Text('Could not load your notes.')),
