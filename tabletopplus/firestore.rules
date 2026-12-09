@@ -193,6 +193,48 @@ service cloud.firestore {
           && request.resource.data.completed is bool;
       }
 
+      // Full-length personal writing pages, separate from board stickers.
+      match /pages/{pageId} {
+        function tableData() {
+          return get(/databases/$(database)/documents/tables/$(tableId)).data;
+        }
+        function isMember() {
+          return request.auth != null &&
+              request.auth.uid in tableData().memberIds;
+        }
+        function canEdit() {
+          return request.auth.uid == resource.data.createdBy
+              || request.auth.uid == tableData().ownerId
+              || request.auth.uid in tableData().get('moderatorIds', []);
+        }
+        function validPage(data) {
+          return data.title is string
+              && data.title.size() > 0
+              && data.title.size() <= 120
+              && data.body is string
+              && data.body.size() <= 30000;
+        }
+
+        allow read: if isMember();
+        allow create: if isMember()
+          && request.resource.data.keys().hasOnly([
+              'title', 'body', 'createdBy', 'createdAt', 'updatedAt'
+          ])
+          && request.resource.data.keys().hasAll([
+              'title', 'body', 'createdBy', 'createdAt', 'updatedAt'
+          ])
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time
+          && validPage(request.resource.data);
+        allow update: if isMember() && canEdit()
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['title', 'body', 'updatedAt'])
+          && request.resource.data.updatedAt == request.time
+          && validPage(request.resource.data);
+        allow delete: if isMember() && canEdit();
+      }
+
       match /documentLinks/{linkId} {
         allow read: if achievementTableMember();
         allow create: if achievementTableMember()
@@ -204,6 +246,14 @@ service cloud.firestore {
           && request.resource.data.url is string
           && request.resource.data.url.size() <= 4096
           && request.resource.data.url.matches('https://docs[.]google[.]com/document/(u/[0-9]+/)?d/[A-Za-z0-9_-]+([/?#][^[:space:]]*)?');
+
+        allow delete: if achievementTableMember() && (
+          resource.data.createdBy == request.auth.uid
+          || achievementTableOwner()
+          || request.auth.uid in get(
+               /databases/$(database)/documents/tables/$(tableId)
+             ).data.get('moderatorIds', [])
+        );
       }
 
       match /achievements/{achievementId} {
@@ -394,13 +444,14 @@ service cloud.firestore {
 
         allow create: if isMember()
           && request.resource.data.keys().hasOnly([
-               'source', 'target', 'createdBy', 'createdAt', 'color'
+               'source', 'target', 'createdBy', 'createdAt', 'color', 'onTop'
              ])
           && request.resource.data.keys().hasAll([
                'source', 'target', 'createdBy', 'createdAt'
              ])
           && request.resource.data.createdBy == request.auth.uid
           && validColor(request.resource.data.get('color', 4288429875))
+          && request.resource.data.get('onTop', true) is bool
           && request.resource.data.source is string
           && request.resource.data.target is string
           && request.resource.data.source != request.resource.data.target
@@ -412,11 +463,12 @@ service cloud.firestore {
              )
           && request.resource.data.createdAt == request.time;
 
-        // Editing may only change the color; endpoints and owner stay fixed.
+        // Editing may only change visual styling; endpoints and owner stay fixed.
         allow update: if isMember() && canEdit()
           && request.resource.data.diff(resource.data).affectedKeys()
-               .hasOnly(['color'])
-          && validColor(request.resource.data.color);
+               .hasOnly(['color', 'onTop'])
+          && validColor(request.resource.data.get('color', 4288429875))
+          && request.resource.data.get('onTop', true) is bool;
 
         allow delete: if isMember() && canEdit();
       }

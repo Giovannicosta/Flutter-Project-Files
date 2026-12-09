@@ -80,6 +80,7 @@ class BoardStringConnection {
     required this.target,
     required this.createdBy,
     this.colorValue = defaultBoardStringColor,
+    this.onTop = true,
   });
 
   final String id;
@@ -87,6 +88,7 @@ class BoardStringConnection {
   final String target;
   final String createdBy;
   final int colorValue;
+  final bool onTop;
 
   factory BoardStringConnection.fromSnapshot(
       DocumentSnapshot<Map<String, dynamic>> snapshot) {
@@ -97,6 +99,7 @@ class BoardStringConnection {
       target: data['target'] as String? ?? '',
       createdBy: data['createdBy'] as String? ?? '',
       colorValue: (data['color'] as num?)?.toInt() ?? defaultBoardStringColor,
+      onTop: data['onTop'] as bool? ?? true,
     );
   }
 }

@@ -67,6 +67,7 @@ class InfiniteCorkboardCanvas extends StatefulWidget {
     required this.onAddString,
     required this.onDeleteString,
     required this.onSetStringColor,
+    required this.onSetStringPlacement,
   });
 
   final InfiniteBoardController controller;
@@ -88,6 +89,7 @@ class InfiniteCorkboardCanvas extends StatefulWidget {
   final Future<void> Function(String, String) onAddString;
   final Future<void> Function(String) onDeleteString;
   final Future<void> Function(BoardStringConnection, int) onSetStringColor;
+  final Future<void> Function(BoardStringConnection, bool) onSetStringPlacement;
 
   @override
   State<InfiniteCorkboardCanvas> createState() => InfiniteCorkboardCanvasState();
@@ -100,6 +102,7 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
   final Map<String, Offset> _pendingMedia = {};
   final Map<String, Size> _pendingNoteSizes = {};
   final Map<String, Size> _pendingMediaSizes = {};
+  final Map<String, Offset> _dragScreenPositions = {};
   bool _connectMode = false;
   String? _connectFrom;
   String? _selectedEndpoint;
@@ -237,14 +240,29 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
     }
   }
 
+  void _startDrag(String endpoint, Offset screenPosition) {
+    _dragScreenPositions[endpoint] = screenPosition;
+  }
+
+  Offset _dragDelta(String endpoint, DragUpdateDetails details) {
+    // globalPosition is always physical screen space. Using details.delta
+    // inside Transform.scale caused zoom to be applied a second time.
+    final previous = _dragScreenPositions[endpoint];
+    _dragScreenPositions[endpoint] = details.globalPosition;
+    if (previous == null) return Offset.zero;
+    return (details.globalPosition - previous) / widget.controller.zoom;
+  }
+
   void _dragNote(BoardNote note, DragUpdateDetails details) {
+    final delta = _dragDelta('n:${note.id}', details);
+    if (delta == Offset.zero) return;
     setState(() {
-      _pendingNotes[note.id] =
-          _notePosition(note) + details.delta / widget.controller.zoom;
+      _pendingNotes[note.id] = _notePosition(note) + delta;
     });
   }
 
   Future<void> _finishNote(BoardNote note) async {
+    _dragScreenPositions.remove('n:${note.id}');
     final pos = _pendingNotes[note.id];
     if (pos == null) return;
     try {
@@ -256,13 +274,15 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
   }
 
   void _dragMedia(BoardMediaItem item, DragUpdateDetails details) {
+    final delta = _dragDelta('m:${item.id}', details);
+    if (delta == Offset.zero) return;
     setState(() {
-      _pendingMedia[item.id] =
-          _mediaPosition(item) + details.delta / widget.controller.zoom;
+      _pendingMedia[item.id] = _mediaPosition(item) + delta;
     });
   }
 
   Future<void> _finishMedia(BoardMediaItem item) async {
+    _dragScreenPositions.remove('m:${item.id}');
     final pos = _pendingMedia[item.id];
     if (pos == null) return;
     try {
@@ -319,10 +339,17 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
       return;
     }
     final first = _connectFrom!;
+    final alreadyConnected = widget.strings.any((link) =>
+        (link.source == first && link.target == endpoint) ||
+        (link.source == endpoint && link.target == first));
     setState(() {
       _connectFrom = null;
       _connectMode = false;
     });
+    if (alreadyConnected) {
+      _snack('Those stickers already have a connection.');
+      return;
+    }
     await _run(() => widget.onAddString(first, endpoint));
   }
 
@@ -417,6 +444,11 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
     await _run(() => widget.onSetStringColor(link, color));
   }
 
+  Future<void> _toggleStringPlacement(BoardStringConnection link) async {
+    if (!_canEdit(link.createdBy)) return;
+    await _run(() => widget.onSetStringPlacement(link, !link.onTop));
+  }
+
   Future<void> _deleteSelectedString(BoardStringConnection link) async {
     if (!_canEdit(link.createdBy)) return;
     final accepted = await showDialog<bool>(
@@ -456,10 +488,24 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
               ListTile(
                 leading: Icon(Icons.timeline, color: Color(link.colorValue)),
                 title: Text('${_endpointLabel(link.source)} → ${_endpointLabel(link.target)}'),
+                subtitle: Text(link.onTop
+                    ? 'In front of stickers' : 'Behind stickers'),
                 trailing: _canEdit(link.createdBy)
                     ? Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          IconButton(
+                            tooltip: link.onTop
+                                ? 'Send string behind stickers'
+                                : 'Bring string above stickers',
+                            icon: Icon(link.onTop
+                                ? Icons.flip_to_back
+                                : Icons.flip_to_front),
+                            onPressed: () {
+                              Navigator.pop(sheetContext);
+                              _toggleStringPlacement(link);
+                            },
+                          ),
                           IconButton(
                             tooltip: 'Change string color',
                             icon: const Icon(Icons.palette_outlined),
@@ -603,16 +649,19 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
           return z != 0 ? z : a.order.compareTo(b.order);
         });
 
+        final behindStrings = widget.strings
+            .where((link) => !link.onTop).toList();
+        final frontStrings = widget.strings
+            .where((link) => link.onTop).toList();
+
         final endpoints = <String, Offset>{};
         for (final note in widget.notes) {
           endpoints['n:${note.id}'] =
-              _notePosition(note) + Offset(_noteSize(note).width / 2,
-                  _noteSize(note).height / 2);
+              _notePosition(note) + Offset(_noteSize(note).width / 2, 0);
         }
         for (final item in widget.media) {
           endpoints['m:${item.id}'] =
-              _mediaPosition(item) + Offset(_mediaSize(item).width / 2,
-                  _mediaSize(item).height / 2);
+              _mediaPosition(item) + Offset(_mediaSize(item).width / 2, 0);
         }
 
         BoardNote? activeNote;
@@ -704,54 +753,16 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                   ),
                 ),
               ),
+              // Behind-layer connections are painted first, underneath cards.
+              _buildStringsLayer(behindStrings, endpoints, camera),
               // Shared z-index ordering across notes, documents and images.
               for (final sticker in orderedStickers)
                 if (sticker.note != null)
                   _buildPositionedNote(sticker.note!, camera)
                 else
                   _buildPositionedMedia(sticker.media!, camera),
-              // Paint above ALL stickers, but only hit-test the actual strings.
-              if (!_connectMode)
-                Positioned.fill(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.deferToChild,
-                    onTapUp: (details) {
-                      final link = _CorkboardStringsPainter.findStringAt(
-                        widget.strings, endpoints, camera.origin, camera.zoom,
-                        details.localPosition,
-                      );
-                      if (link != null) {
-                        setState(() {
-                          _selectedStringId = link.id;
-                          _selectedEndpoint = null;
-                        });
-                      }
-                    },
-                    child: CustomPaint(
-                      painter: _CorkboardStringsPainter(
-                        links: widget.strings,
-                        anchors: endpoints,
-                        origin: camera.origin,
-                        zoom: camera.zoom,
-                        selectedId: _selectedStringId,
-                      ),
-                    ),
-                  ),
-                )
-              else
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: CustomPaint(
-                      painter: _CorkboardStringsPainter(
-                        links: widget.strings,
-                        anchors: endpoints,
-                        origin: camera.origin,
-                        zoom: camera.zoom,
-                        selectedId: null,
-                      ),
-                    ),
-                  ),
-                ),
+              // Front-layer strings are painted last, above every sticker.
+              _buildStringsLayer(frontStrings, endpoints, camera),
               // Corner resize handle belongs to the selected sticker and
               // remains touch-friendly at any camera zoom level.
               if (selectedOnScreen && canChangeSelection && !_connectMode)
@@ -915,6 +926,17 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                             ),
                           if (_canEdit(selectedString.createdBy))
                             _selectionButton(
+                              icon: selectedString.onTop
+                                  ? Icons.flip_to_back
+                                  : Icons.flip_to_front,
+                              tooltip: selectedString.onTop
+                                  ? 'Send string behind stickers'
+                                  : 'Bring string above stickers',
+                              onPressed: () =>
+                                  _toggleStringPlacement(selectedString!),
+                            ),
+                          if (_canEdit(selectedString.createdBy))
+                            _selectionButton(
                               icon: Icons.delete_outline,
                               tooltip: 'Remove connection',
                               onPressed: () => _deleteSelectedString(selectedString!),
@@ -984,6 +1006,44 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
     );
   }
 
+  Widget _buildStringsLayer(
+    List<BoardStringConnection> links,
+    Map<String, Offset> endpoints,
+    InfiniteBoardController camera,
+  ) {
+    if (links.isEmpty) return const SizedBox.shrink();
+    final painter = _CorkboardStringsPainter(
+      links: links,
+      anchors: endpoints,
+      origin: camera.origin,
+      zoom: camera.zoom,
+      selectedId: _selectedStringId,
+    );
+    if (_connectMode) {
+      return Positioned.fill(
+        child: IgnorePointer(child: CustomPaint(painter: painter)),
+      );
+    }
+    return Positioned.fill(
+      child: GestureDetector(
+        behavior: HitTestBehavior.deferToChild,
+        onTapUp: (details) {
+          final link = _CorkboardStringsPainter.findStringAt(
+            links, endpoints, camera.origin, camera.zoom,
+            details.localPosition,
+          );
+          if (link != null) {
+            setState(() {
+              _selectedStringId = link.id;
+              _selectedEndpoint = null;
+            });
+          }
+        },
+        child: CustomPaint(painter: painter),
+      ),
+    );
+  }
+
   Widget _buildPositionedNote(BoardNote note, InfiniteBoardController camera) => Positioned(
                   key: ValueKey('note-${note.id}'),
                   left: camera.worldToScreen(_notePosition(note)).dx,
@@ -1021,6 +1081,7 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                           showInlineActions: false,
                           canEdit: !_connectMode && _canEdit(note.createdBy),
                           canDelete: !_connectMode && _canEdit(note.createdBy),
+                          onDragStart: (details) => _startDrag('n:${note.id}', details.globalPosition),
                           onDragUpdate: (details) => _dragNote(note, details),
                           onDragEnd: () => _finishNote(note),
                           onEdit: () => widget.onEditNote(note),
@@ -1055,6 +1116,7 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                         selected: _selectedEndpoint == 'm:${item.id}',
                         canEdit: !_connectMode && _canEdit(item.createdBy),
                         onTap: () => _selectSticker('m:${item.id}'),
+                        onDragStart: (details) => _startDrag('m:${item.id}', details.globalPosition),
                         onDrag: (delta) => _dragMedia(item, delta),
                         onDragEnd: () => _finishMedia(item),
                         loadBytes: () => widget.onLoadMediaBytes(item),
@@ -1091,6 +1153,7 @@ class _BoardMediaSticker extends StatefulWidget {
     required this.canEdit,
     this.selected = false,
     required this.onDrag,
+    required this.onDragStart,
     required this.onDragEnd,
     required this.onTap,
   });
@@ -1102,6 +1165,7 @@ class _BoardMediaSticker extends StatefulWidget {
   final bool canEdit;
   final bool selected;
   final ValueChanged<DragUpdateDetails> onDrag;
+  final ValueChanged<DragStartDetails> onDragStart;
   final VoidCallback onDragEnd;
   final VoidCallback onTap;
 
@@ -1139,6 +1203,7 @@ class _BoardMediaStickerState extends State<_BoardMediaSticker> {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
+        onPanStart: widget.canEdit ? widget.onDragStart : null,
         onPanUpdate: widget.canEdit ? widget.onDrag : null,
         onPanEnd: widget.canEdit ? (_) => widget.onDragEnd() : null,
         child: Stack(

@@ -6,6 +6,7 @@ import '../../../providers/provider_auth.dart';
 import '../models/board_note.dart';
 import '../models/table_achievement.dart';
 import '../models/table_model.dart';
+import '../models/table_note_page.dart';
 
 final tableRepositoryProvider = Provider<TableRepository>((ref) {
   return TableRepository(FirebaseFirestore.instance, FirebaseAuth.instance);
@@ -32,8 +33,27 @@ final tableAchievementsProvider =
 
 typedef DocumentLink = ({String title, String url});
 
+class SavedDocumentLink {
+  const SavedDocumentLink({
+    required this.id,
+    required this.title,
+    required this.url,
+    required this.createdBy,
+  });
+  final String id;
+  final String title;
+  final String url;
+  final String createdBy;
+}
+
+final tablePagesProvider =
+    StreamProvider.family<List<TableNotePage>, String>((ref, tableId) {
+  return ref.watch(tableRepositoryProvider).watchPages(tableId);
+});
+
+
 final tableDocumentsProvider =
-    StreamProvider.autoDispose.family<List<DocumentLink>, String>((ref, tableId) {
+    StreamProvider.autoDispose.family<List<SavedDocumentLink>, String>((ref, tableId) {
   return ref.watch(tableRepositoryProvider).watchDocumentLinks(tableId);
 });
 
@@ -51,12 +71,14 @@ class TableRepository {
 
   CollectionReference<Map<String, dynamic>> get _tables => _db.collection('tables');
 
-  Stream<List<DocumentLink>> watchDocumentLinks(String tableId) =>
+  Stream<List<SavedDocumentLink>> watchDocumentLinks(String tableId) =>
       _tables.doc(tableId).collection('documentLinks')
           .orderBy('createdAt', descending: true).snapshots()
-          .map((snapshot) => snapshot.docs.map((doc) => (
-            title: doc.data()['title'] as String,
-            url: doc.data()['url'] as String,
+          .map((snapshot) => snapshot.docs.map((doc) => SavedDocumentLink(
+            id: doc.id,
+            title: doc.data()['title'] as String? ?? '',
+            url: doc.data()['url'] as String? ?? '',
+            createdBy: doc.data()['createdBy'] as String? ?? '',
           )).toList());
 
   Future<void> addDocumentLink(String tableId, DocumentLink document) async {
@@ -66,6 +88,60 @@ class TableRepository {
       'createdBy': _uid,
       'createdAt': FieldValue.serverTimestamp(),
     });
+  }
+
+  Future<void> deleteDocumentLink(String tableId, String linkId) =>
+      _tables.doc(tableId).collection('documentLinks').doc(linkId).delete();
+
+  CollectionReference<Map<String, dynamic>> _pages(String tableId) =>
+      _tables.doc(tableId).collection('pages');
+
+  Stream<List<TableNotePage>> watchPages(String tableId) =>
+      _pages(tableId)
+          .orderBy('updatedAt', descending: true)
+          .snapshots()
+          .map((snapshot) => snapshot.docs
+              .map(TableNotePage.fromSnapshot).toList());
+
+  Future<void> createPage({
+    required String tableId,
+    required String title,
+    required String body,
+  }) async {
+    _validatePage(title, body);
+    await _pages(tableId).add({
+      'title': title.trim(),
+      'body': body,
+      'createdBy': _uid,
+      'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> updatePage({
+    required String tableId,
+    required String pageId,
+    required String title,
+    required String body,
+  }) async {
+    _validatePage(title, body);
+    await _pages(tableId).doc(pageId).update({
+      'title': title.trim(),
+      'body': body,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> deletePage(String tableId, String pageId) =>
+      _pages(tableId).doc(pageId).delete();
+
+  static void _validatePage(String title, String body) {
+    if (title.trim().isEmpty || title.trim().length > 120) {
+      throw ArgumentError('Page title must be between 1 and 120 characters.');
+    }
+    if (body.length > 30000) {
+      throw ArgumentError('A page cannot exceed 30,000 characters.');
+    }
   }
 
   static String _shortName(String name) =>

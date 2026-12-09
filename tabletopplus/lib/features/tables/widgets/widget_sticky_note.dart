@@ -10,6 +10,7 @@ class WidgetStickyNote extends StatelessWidget {
     this.width,
     this.height,
     required this.onDragUpdate,
+    required this.onDragStart,
     required this.onDragEnd,
     required this.onEdit,
     required this.onDelete,
@@ -23,6 +24,7 @@ class WidgetStickyNote extends StatelessWidget {
   final double? width;
   final double? height;
   final ValueChanged<DragUpdateDetails> onDragUpdate;
+  final ValueChanged<DragStartDetails> onDragStart;
   final VoidCallback onDragEnd;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
@@ -50,6 +52,7 @@ class WidgetStickyNote extends StatelessWidget {
           children: [
             GestureDetector(
               behavior: HitTestBehavior.opaque,
+              onPanStart: canEdit ? onDragStart : null,
               onPanUpdate: canEdit ? onDragUpdate : null,
               onPanEnd: canEdit ? (_) => onDragEnd() : null,
               child: SizedBox(
@@ -139,7 +142,8 @@ class WidgetStickyNote extends StatelessWidget {
                   Expanded(
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      onPanUpdate: canEdit ? onDragUpdate : null,
+                      onPanStart: canEdit ? onDragStart : null,
+              onPanUpdate: canEdit ? onDragUpdate : null,
                       onPanEnd: canEdit ? (_) => onDragEnd() : null,
                       child: Padding(
                         padding: const EdgeInsets.only(right: 12),
