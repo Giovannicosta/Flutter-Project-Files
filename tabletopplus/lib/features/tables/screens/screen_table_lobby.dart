@@ -163,13 +163,20 @@ class _LobbyHeader extends StatelessWidget {
               children: [
                 Icon(Icons.casino_outlined, color: _LobbyColors.cream, size: 21),
                 SizedBox(width: 9),
-                Text(
-                  'TABLETOPPLUS  /  CAMPAIGN LIBRARY',
-                  style: TextStyle(
-                    color: _LobbyColors.cream,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 11,
-                    letterSpacing: 1.3,
+                Expanded(
+                  child: FittedBox(
+                    alignment: Alignment.centerLeft,
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      'TABLETOPPLUS  /  CAMPAIGN LIBRARY',
+                      maxLines: 1,
+                      style: TextStyle(
+                        color: _LobbyColors.cream,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 11,
+                        letterSpacing: 1.3,
+                      ),
+                    ),
                   ),
                 ),
               ],
