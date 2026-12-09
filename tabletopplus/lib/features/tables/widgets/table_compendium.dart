@@ -709,7 +709,7 @@ class TableCompendiumState extends ConsumerState<TableCompendium>
         return Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 14, 14, 5),
+              padding: const EdgeInsets.fromLTRB(14, 7, 14, 3),
               child: Row(
                 children: [
                   const Expanded(
@@ -737,13 +737,13 @@ class TableCompendiumState extends ConsumerState<TableCompendium>
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    'Publishing lets players browse and pin. Pins are shared copies and remain on the board if you unpublish later.',
+                    'Only published entries appear to players. Pinned copies stay on the board.',
                     style: TextStyle(fontSize: 11, color: _CompendiumColors.brown),
                   ),
                 ),
               ),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 5),
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 3),
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(
@@ -870,7 +870,7 @@ class TableCompendiumState extends ConsumerState<TableCompendium>
       data: (documents) => Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
+            padding: const EdgeInsets.fromLTRB(14, 7, 14, 3),
             child: Row(
               children: [
                 const Expanded(
@@ -897,7 +897,7 @@ class TableCompendiumState extends ConsumerState<TableCompendium>
             child: Align(
               alignment: Alignment.centerLeft,
               child: Text(
-                'Publishing reveals the link to players; Google Docs access is separate. Pinned copies remain if a document is unpublished.',
+                'Publish links for players. Google Docs sharing access is separate.',
                 style: TextStyle(fontSize: 11, color: _CompendiumColors.brown),
               ),
             ),
