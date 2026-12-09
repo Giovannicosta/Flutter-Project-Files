@@ -599,9 +599,15 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
       onMoveNote: (note, position) =>
           ref.read(tableRepositoryProvider).moveNote(
               widget.tableId, note.id, position.dx, position.dy),
+      onResizeNote: (note, size) =>
+          ref.read(tableRepositoryProvider).resizeNote(
+              widget.tableId, note.id, size.width, size.height),
       onEditNote: _editNote,
       onDeleteNote: _deleteNote,
       onMoveMedia: _moveMedia,
+      onResizeMedia: (item, size) =>
+          ref.read(boardCanvasRepositoryProvider).resizeMedia(
+              widget.tableId, item.id, size.width, size.height),
       onLoadMediaBytes: (item) =>
           ref.read(boardCanvasRepositoryProvider)
               .loadMediaBytes(widget.tableId, item),
