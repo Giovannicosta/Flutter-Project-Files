@@ -385,6 +385,7 @@ class TableRepository {
     required double x,
     required double y,
     String? documentUrl,
+    int zIndex = 0,
   }) async {
     _validateNote(title, body, colorValue);
     await _notes(tableId).add({
@@ -396,7 +397,7 @@ class TableRepository {
       'y': y,
       'width': 220.0,
       'height': 184.0,
-      'zIndex': 0,
+      'zIndex': zIndex,
       'createdBy': _uid,
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
