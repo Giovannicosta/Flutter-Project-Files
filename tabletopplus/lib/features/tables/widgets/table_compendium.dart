@@ -338,6 +338,8 @@ class TableCompendiumState extends ConsumerState<TableCompendium>
     }
   }
 
+  /// Detailed reference reading lives in a tall draggable sheet. Drag up
+  /// to nearly full screen or down to dismiss, without shrinking the list.
   void _showDetails({
     required String title,
     required String subtitle,
@@ -346,58 +348,109 @@ class TableCompendiumState extends ConsumerState<TableCompendium>
     required bool canPin,
     required VoidCallback onPin,
   }) {
-    showDialog<void>(
+    showModalBottomSheet<void>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(title),
-        content: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: 550,
-            maxHeight: MediaQuery.sizeOf(dialogContext).height * 0.55,
-          ),
-          child: SingleChildScrollView(
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      backgroundColor: _CompendiumColors.paper,
+      builder: (sheetContext) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.84,
+        minChildSize: 0.45,
+        maxChildSize: 0.96,
+        builder: (sheetContext, scrollController) => Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 680),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (subtitle.isNotEmpty) ...[
-                  Text(
-                    subtitle,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: _CompendiumColors.navy,
+                Expanded(
+                  child: ListView(
+                    controller: scrollController,
+                    padding: const EdgeInsets.fromLTRB(24, 3, 24, 20),
+                    children: [
+                      Text(
+                        title,
+                        style: const TextStyle(
+                          color: _CompendiumColors.navy,
+                          fontSize: 26,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      if (subtitle.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          subtitle,
+                          style: const TextStyle(
+                            color: _CompendiumColors.brown,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            height: 1.4,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 16),
+                      const Divider(color: _CompendiumColors.border),
+                      const SizedBox(height: 12),
+                      SelectableText(
+                        details.isEmpty
+                            ? 'No additional description available.'
+                            : details,
+                        style: const TextStyle(
+                          color: _CompendiumColors.navy,
+                          height: 1.65,
+                          fontSize: 15,
+                        ),
+                      ),
+                      const SizedBox(height: 25),
+                      Text(
+                        'Source: $source',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: _CompendiumColors.brown,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  decoration: const BoxDecoration(
+                    color: _CompendiumColors.paper,
+                    border: Border(
+                      top: BorderSide(color: _CompendiumColors.border),
                     ),
                   ),
-                  const SizedBox(height: 12),
-                ],
-                SelectableText(
-                  details.isEmpty ? 'No additional description.' : details,
-                  style: const TextStyle(height: 1.5),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  'Source: $source',
-                  style: Theme.of(dialogContext).textTheme.labelSmall,
+                  padding: const EdgeInsets.fromLTRB(17, 10, 17, 12),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(sheetContext),
+                        child: const Text('Close'),
+                      ),
+                      if (canPin) ...[
+                        const SizedBox(width: 9),
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: _CompendiumColors.navy,
+                            foregroundColor: _CompendiumColors.yellow,
+                          ),
+                          onPressed: () {
+                            Navigator.pop(sheetContext);
+                            onPin();
+                          },
+                          icon: const Icon(Icons.push_pin_outlined),
+                          label: const Text('Pin to board'),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Close'),
-          ),
-          if (canPin)
-            FilledButton.icon(
-              onPressed: () {
-                Navigator.pop(dialogContext);
-                onPin();
-              },
-              icon: const Icon(Icons.push_pin_outlined),
-              label: const Text('Pin to board'),
-            ),
-        ],
       ),
     );
   }
@@ -408,55 +461,32 @@ class TableCompendiumState extends ConsumerState<TableCompendium>
       color: _CompendiumColors.paper,
       child: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 14, 18, 9),
-            child: Row(
-              children: [
-                const Icon(Icons.menu_book_rounded,
-                    color: _CompendiumColors.brown, size: 30),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Compendium',
-                        style: TextStyle(
-                          color: _CompendiumColors.navy,
-                          fontSize: 21,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      Text(
-                        widget.isOwner
-                            ? 'Search Open5e or build and publish your DM library'
-                            : 'Explore Open5e and your DM\'s published references',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 12,
-                            color: _CompendiumColors.brown),
-                      ),
-                    ],
-                  ),
+          // The table app bar already says "Compendium"; use the freed space
+          // for the library tabs. DM controls remain available on the right.
+          Row(
+            children: [
+              Expanded(
+                child: TabBar(
+                  controller: _tabs,
+                  labelColor: _CompendiumColors.navy,
+                  indicatorColor: _CompendiumColors.brown,
+                  unselectedLabelColor: _CompendiumColors.brown,
+                  tabs: const [
+                    Tab(text: 'Open5e'),
+                    Tab(text: 'DM Library'),
+                    Tab(text: 'Documents'),
+                  ],
                 ),
-                if (widget.isOwner)
-                  IconButton.filledTonal(
-                    tooltip: 'Add homebrew or Google Doc',
+              ),
+              if (widget.isOwner)
+                Padding(
+                  padding: const EdgeInsets.only(right: 7),
+                  child: IconButton.filledTonal(
+                    tooltip: 'Add DM entry or Google Doc',
                     onPressed: openCreateMenu,
                     icon: const Icon(Icons.add),
                   ),
-              ],
-            ),
-          ),
-          TabBar(
-            controller: _tabs,
-            labelColor: _CompendiumColors.navy,
-            indicatorColor: _CompendiumColors.brown,
-            unselectedLabelColor: _CompendiumColors.brown,
-            tabs: const [
-              Tab(text: 'Open5e'),
-              Tab(text: 'DM Library'),
-              Tab(text: 'Documents'),
+                ),
             ],
           ),
           Expanded(
@@ -474,132 +504,188 @@ class TableCompendiumState extends ConsumerState<TableCompendium>
     );
   }
 
+  /// The search field, categories, and source note scroll away together with
+  /// the results. After a swipe, almost the whole tab is available to read.
   Widget _buildOpen5e() {
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 5),
-          child: TextField(
-            controller: _search,
-            textInputAction: TextInputAction.search,
-            onSubmitted: (_) => _searchOpen5e(),
-            decoration: InputDecoration(
-              prefixIcon: const Icon(Icons.search),
-              hintText: 'Search ${_openKind.endpoint}...',
-              filled: true,
-              fillColor: Colors.white,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-              suffixIcon: IconButton(
-                tooltip: 'Search Open5e',
-                onPressed: _searchOpen5e,
-                icon: const Icon(Icons.arrow_forward),
-              ),
-            ),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 3, 14, 7),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: SegmentedButton<CompendiumKind>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(
-                  value: CompendiumKind.creature,
-                  label: Text('Creatures'),
-                  icon: Icon(Icons.pets_outlined),
-                ),
-                ButtonSegment(
-                  value: CompendiumKind.spell,
-                  label: Text('Spells'),
-                  icon: Icon(Icons.auto_fix_high_outlined),
-                ),
-                ButtonSegment(
-                  value: CompendiumKind.item,
-                  label: Text('Items'),
-                  icon: Icon(Icons.inventory_2_outlined),
-                ),
-              ],
-              selected: {_openKind},
-              onSelectionChanged: (next) {
-                setState(() => _openKind = next.first);
-                _searchOpen5e();
-              },
-            ),
-          ),
-        ),
-        const Padding(
-          padding: EdgeInsets.fromLTRB(16, 2, 16, 8),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              'Open5e v2 REST API • Community and open-license tabletop content',
-              style: TextStyle(fontSize: 11, color: _CompendiumColors.brown),
-            ),
-          ),
-        ),
-        Expanded(
-          child: _searching
-              ? const Center(child: CircularProgressIndicator())
-              : _searchError != null
-                  ? _MessagePane(
-                      icon: Icons.wifi_off_outlined,
-                      title: 'Could not load Open5e',
-                      body: _searchError!,
-                      actionLabel: 'Retry',
+    return CustomScrollView(
+      key: const PageStorageKey('compendium-open5e-scroll'),
+      slivers: [
+        SliverToBoxAdapter(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 9, 12, 3),
+                child: TextField(
+                  controller: _search,
+                  textInputAction: TextInputAction.search,
+                  onSubmitted: (_) => _searchOpen5e(),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    prefixIcon: const Icon(Icons.search),
+                    hintText: 'Search ${_openKind.endpoint}...',
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(
+                        color: _CompendiumColors.border,
+                      ),
+                    ),
+                    suffixIcon: IconButton(
+                      tooltip: 'Search Open5e',
                       onPressed: _searchOpen5e,
-                    )
-                  : _results.isEmpty
-                      ? const _MessagePane(
-                          icon: Icons.search_off_outlined,
-                          title: 'No matches',
-                          body: 'Try another search or a different category.',
-                        )
-                      : ListView.builder(
-                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 22),
-                          itemCount: _results.length,
-                          itemBuilder: (context, index) {
-                            final entry = _results[index];
-                            return Card(
-                              color: Colors.white,
-                              child: ListTile(
-                                leading: CircleAvatar(
-                                  backgroundColor: _CompendiumColors.yellow,
-                                  child: Icon(_kindIcon(entry.kind),
-                                      color: _CompendiumColors.navy),
-                                ),
-                                title: Text(entry.title,
-                                    style: const TextStyle(fontWeight: FontWeight.w800)),
-                                subtitle: Text(
-                                  [
-                                    if (entry.summary.isNotEmpty) entry.summary,
-                                    if (entry.details.isNotEmpty) entry.details,
-                                    'Source: ${entry.source}',
-                                  ].join('\n'),
-                                  maxLines: 3,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                isThreeLine: true,
-                                trailing: IconButton(
-                                  tooltip: 'Pin to corkboard',
-                                  icon: const Icon(Icons.push_pin_outlined),
-                                  onPressed: () => _pinOpen5e(entry),
-                                ),
-                                onTap: () => _showDetails(
-                                  title: entry.title,
-                                  subtitle: entry.summary,
-                                  details: entry.details,
-                                  source: 'Open5e / ${entry.source}',
-                                  canPin: true,
-                                  onPin: () => _pinOpen5e(entry),
-                                ),
-                              ),
-                            );
-                          },
-                        ),
+                      icon: const Icon(Icons.arrow_forward),
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 5, 12, 5),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: SegmentedButton<CompendiumKind>(
+                    showSelectedIcon: false,
+                    style: const ButtonStyle(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    segments: const [
+                      ButtonSegment(
+                        value: CompendiumKind.creature,
+                        label: Text('Creatures'),
+                        icon: Icon(Icons.pets_outlined),
+                      ),
+                      ButtonSegment(
+                        value: CompendiumKind.spell,
+                        label: Text('Spells'),
+                        icon: Icon(Icons.auto_fix_high_outlined),
+                      ),
+                      ButtonSegment(
+                        value: CompendiumKind.item,
+                        label: Text('Items'),
+                        icon: Icon(Icons.inventory_2_outlined),
+                      ),
+                    ],
+                    selected: {_openKind},
+                    onSelectionChanged: (next) {
+                      setState(() => _openKind = next.first);
+                      _searchOpen5e();
+                    },
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
+        if (!_searching && _searchError == null && _results.isNotEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 3, 16, 7),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.auto_stories_outlined,
+                    size: 15,
+                    color: _CompendiumColors.brown,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '${_results.length} references · Powered by Open5e',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: _CompendiumColors.brown,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        if (_searching)
+          const SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else if (_searchError != null)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: _MessagePane(
+              icon: Icons.wifi_off_outlined,
+              title: 'Could not load Open5e',
+              body: _searchError!,
+              actionLabel: 'Retry',
+              onPressed: _searchOpen5e,
+            ),
+          )
+        else if (_results.isEmpty)
+          const SliverFillRemaining(
+            hasScrollBody: false,
+            child: _MessagePane(
+              icon: Icons.search_off_outlined,
+              title: 'No matches',
+              body: 'Try another search or a different category.',
+            ),
+          )
+        else
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(10, 0, 10, 22),
+            sliver: SliverList(
+              delegate: SliverChildBuilderDelegate(
+                (context, index) {
+                  final entry = _results[index];
+                  return Card(
+                    color: Colors.white,
+                    margin: const EdgeInsets.symmetric(vertical: 4),
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+                      leading: CircleAvatar(
+                        backgroundColor: _CompendiumColors.yellow,
+                        child: Icon(
+                          _kindIcon(entry.kind),
+                          color: _CompendiumColors.navy,
+                        ),
+                      ),
+                      title: Text(
+                        entry.title,
+                        style: const TextStyle(
+                          color: _CompendiumColors.navy,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      subtitle: Text(
+                        [
+                          if (entry.summary.isNotEmpty) entry.summary,
+                          if (entry.details.isNotEmpty) entry.details,
+                        ].join('\n'),
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(height: 1.4),
+                      ),
+                      isThreeLine: true,
+                      trailing: IconButton(
+                        tooltip: 'Pin to corkboard',
+                        icon: const Icon(Icons.push_pin_outlined),
+                        onPressed: () => _pinOpen5e(entry),
+                      ),
+                      onTap: () => _showDetails(
+                        title: entry.title,
+                        subtitle: entry.summary,
+                        details: entry.details,
+                        source: 'Open5e / ${entry.source}',
+                        canPin: true,
+                        onPin: () => _pinOpen5e(entry),
+                      ),
+                    ),
+                  );
+                },
+                childCount: _results.length,
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -623,7 +709,7 @@ class TableCompendiumState extends ConsumerState<TableCompendium>
         return Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 14, 14, 5),
+              padding: const EdgeInsets.fromLTRB(14, 7, 14, 3),
               child: Row(
                 children: [
                   const Expanded(
@@ -651,13 +737,13 @@ class TableCompendiumState extends ConsumerState<TableCompendium>
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    'Publishing lets players browse and pin. Pins are shared copies and remain on the board if you unpublish later.',
+                    'Only published entries appear to players. Pinned copies stay on the board.',
                     style: TextStyle(fontSize: 11, color: _CompendiumColors.brown),
                   ),
                 ),
               ),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 5),
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 3),
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(
@@ -784,7 +870,7 @@ class TableCompendiumState extends ConsumerState<TableCompendium>
       data: (documents) => Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
+            padding: const EdgeInsets.fromLTRB(14, 7, 14, 3),
             child: Row(
               children: [
                 const Expanded(
@@ -811,7 +897,7 @@ class TableCompendiumState extends ConsumerState<TableCompendium>
             child: Align(
               alignment: Alignment.centerLeft,
               child: Text(
-                'Publishing reveals the link to players; Google Docs access is separate. Pinned copies remain if a document is unpublished.',
+                'Publish links for players. Google Docs sharing access is separate.',
                 style: TextStyle(fontSize: 11, color: _CompendiumColors.brown),
               ),
             ),
