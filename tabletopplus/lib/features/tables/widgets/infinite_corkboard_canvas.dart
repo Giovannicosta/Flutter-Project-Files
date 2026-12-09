@@ -1301,7 +1301,7 @@ class _CorkboardStringsPainter extends CustomPainter {
                 : ((position - previous).dx * segment.dx +
                     (position - previous).dy * segment.dy) /
                     lengthSquared;
-            final projected = previous + segment * t.clamp(0.0, 1.0);
+            final projected = previous + segment * t.clamp(0.0, 1.0).toDouble();
             if ((projected - position).distance <= 13) return link;
           }
           previous = current;
