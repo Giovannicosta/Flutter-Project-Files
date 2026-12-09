@@ -10,6 +10,7 @@ class BoardNote {
     required this.y,
     this.width = 220,
     this.height = 184,
+    this.zIndex = 0,
     required this.createdBy,
     this.documentUrl,
   });
@@ -22,6 +23,7 @@ class BoardNote {
   final double y;
   final double width;
   final double height;
+  final int zIndex;
   final String createdBy;
   final String? documentUrl;
 
@@ -40,6 +42,7 @@ class BoardNote {
       y: (data['y'] as num?)?.toDouble() ?? 0,
       width: (data['width'] as num?)?.toDouble() ?? 220,
       height: (data['height'] as num?)?.toDouble() ?? 184,
+      zIndex: (data['zIndex'] as num?)?.toInt() ?? 0,
       createdBy: data['createdBy'] as String? ?? '',
     );
   }
