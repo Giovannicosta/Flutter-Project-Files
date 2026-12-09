@@ -831,7 +831,7 @@ class TableCompendiumState extends ConsumerState<TableCompendium>
                     itemCount: documents.length,
                     itemBuilder: (context, index) {
                       final doc = documents[index];
-                      return Card(
+                      final card = Card(
                         color: Colors.white,
                         child: ListTile(
                           leading: const CircleAvatar(
@@ -896,6 +896,28 @@ class TableCompendiumState extends ConsumerState<TableCompendium>
                                   onPressed: () => _pinDocument(doc),
                                 ),
                         ),
+                      );
+                      if (!widget.isOwner) return card;
+                      return Dismissible(
+                        key: ValueKey('compendium-document-${doc.id}'),
+                        direction: DismissDirection.endToStart,
+                        confirmDismiss: (_) async {
+                          await _removeDocument(doc);
+                          // Firestore stream removes the item; don't dismiss
+                          // before the write succeeds or after cancellation.
+                          return false;
+                        },
+                        background: Container(
+                          margin: const EdgeInsets.symmetric(vertical: 5),
+                          padding: const EdgeInsets.only(right: 24),
+                          alignment: Alignment.centerRight,
+                          color: const Color(0xFFB74A3C),
+                          child: const Icon(
+                            Icons.delete_outline,
+                            color: Colors.white,
+                          ),
+                        ),
+                        child: card,
                       );
                     },
                   ),
