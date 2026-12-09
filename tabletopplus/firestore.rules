@@ -300,12 +300,15 @@ service cloud.firestore {
              .hasOnly(['x', 'y', 'width', 'height'])
           && request.resource.data.x is number
           && request.resource.data.y is number
-          && request.resource.data.width is number
-          && request.resource.data.height is number
-          && request.resource.data.width >= 110
-          && request.resource.data.height >= 100
-          && request.resource.data.width <= 1000
-          && request.resource.data.height <= 1000;
+          // Older stickers may not yet have explicit dimensions.
+          && (!request.resource.data.diff(resource.data).affectedKeys()
+                .hasAny(['width', 'height'])
+              || (request.resource.data.width is number
+                && request.resource.data.height is number
+                && request.resource.data.width >= 110
+                && request.resource.data.height >= 100
+                && request.resource.data.width <= 1000
+                && request.resource.data.height <= 1000));
         allow delete: if isMember() && canEdit();
       }
 
