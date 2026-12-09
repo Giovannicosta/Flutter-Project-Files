@@ -577,6 +577,19 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
               .overlaps(visible);
         }).toList();
 
+        final orderedStickers =
+            <({BoardNote? note, BoardMediaItem? media, int depth, int order})>[
+          for (var i = 0; i < notesOnScreen.length; i++)
+            (note: notesOnScreen[i], media: null,
+             depth: notesOnScreen[i].zIndex, order: i),
+          for (var i = 0; i < mediaOnScreen.length; i++)
+            (note: null, media: mediaOnScreen[i],
+             depth: mediaOnScreen[i].zIndex, order: notesOnScreen.length + i),
+        ]..sort((a, b) {
+          final z = a.depth.compareTo(b.depth);
+          return z != 0 ? z : a.order.compareTo(b.order);
+        });
+
         final endpoints = <String, Offset>{};
         for (final note in widget.notes) {
           endpoints['n:${note.id}'] =
@@ -627,6 +640,19 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
             selectionScreen.dx > -300 &&
             selectionScreen!.dy + selectedHeight > 0;
 
+        BoardStringConnection? selectedString;
+        for (final link in widget.strings) {
+          if (link.id == _selectedStringId) {
+            selectedString = link;
+            break;
+          }
+        }
+        final selectedStringPoint = selectedString == null
+            ? null
+            : _CorkboardStringsPainter.midpoint(
+                selectedString, endpoints, camera.origin, camera.zoom);
+
+
         return Listener(
           onPointerSignal: (signal) {
             if (signal is PointerScrollEvent) {
@@ -665,97 +691,51 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                   ),
                 ),
               ),
-              // Connections are independent from sticker positions: moving
-              // either endpoint immediately redraws its string.
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: CustomPaint(
-                    painter: _CorkboardStringsPainter(
-                      links: widget.strings,
-                      anchors: endpoints,
-                      origin: camera.origin,
-                      zoom: camera.zoom,
-                    ),
-                  ),
-                ),
-              ),
-              for (final note in notesOnScreen)
-                Positioned(
-                  key: ValueKey('note-${note.id}'),
-                  left: camera.worldToScreen(_notePosition(note)).dx,
-                  top: camera.worldToScreen(_notePosition(note)).dy,
-                  child: SizedBox(
-                    width: _noteSize(note).width * camera.zoom,
-                    height: _noteSize(note).height * camera.zoom,
-                    child: OverflowBox(
-                      alignment: Alignment.topLeft,
-                      minWidth: _noteSize(note).width,
-                      maxWidth: _noteSize(note).width,
-                      minHeight: _noteSize(note).height,
-                      maxHeight: _noteSize(note).height,
-                      child: Transform.scale(
-                        alignment: Alignment.topLeft,
-                        scale: camera.zoom,
-                        child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          final url = note.documentUrl;
-                          if (!_connectMode && url != null) {
-                            openTableDocument(context, url);
-                          } else {
-                            _selectSticker('n:${note.id}');
-                          }
-                        },
-                        onLongPress: note.documentUrl != null && !_connectMode
-                            ? () => _selectSticker('n:${note.id}')
-                            : null,
-                        child: WidgetStickyNote(
-                          note: note,
-                          width: _noteSize(note).width,
-                          height: _noteSize(note).height,
-                          selected: _selectedEndpoint == 'n:${note.id}',
-                          showInlineActions: false,
-                          canEdit: !_connectMode && _canEdit(note.createdBy),
-                          canDelete: !_connectMode && _canEdit(note.createdBy),
-                          onDragUpdate: (details) => _dragNote(note, details),
-                          onDragEnd: () => _finishNote(note),
-                          onEdit: () => widget.onEditNote(note),
-                          onDelete: () => widget.onDeleteNote(note),
-                        ),
+              // Shared z-index ordering across notes, documents and images.
+              for (final sticker in orderedStickers)
+                if (sticker.note != null)
+                  _buildPositionedNote(sticker.note!, camera)
+                else
+                  _buildPositionedMedia(sticker.media!, camera),
+              // Paint above ALL stickers, but only hit-test the actual strings.
+              if (!_connectMode)
+                Positioned.fill(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.deferToChild,
+                    onTapUp: (details) {
+                      final link = _CorkboardStringsPainter.findStringAt(
+                        widget.strings, endpoints, camera.origin, camera.zoom,
+                        details.localPosition,
+                      );
+                      if (link != null) {
+                        setState(() {
+                          _selectedStringId = link.id;
+                          _selectedEndpoint = null;
+                        });
+                      }
+                    },
+                    child: CustomPaint(
+                      painter: _CorkboardStringsPainter(
+                        links: widget.strings,
+                        anchors: endpoints,
+                        origin: camera.origin,
+                        zoom: camera.zoom,
+                        selectedId: _selectedStringId,
                       ),
                     ),
-                    ),
                   ),
-                ),
-              for (final item in mediaOnScreen)
-                Positioned(
-                  key: ValueKey('media-${item.id}'),
-                  left: camera.worldToScreen(_mediaPosition(item)).dx,
-                  top: camera.worldToScreen(_mediaPosition(item)).dy,
-                  child: SizedBox(
-                    width: _mediaSize(item).width * camera.zoom,
-                    height: _mediaSize(item).height * camera.zoom,
-                    child: OverflowBox(
-                      alignment: Alignment.topLeft,
-                      minWidth: _mediaSize(item).width,
-                      maxWidth: _mediaSize(item).width,
-                      minHeight: _mediaSize(item).height,
-                      maxHeight: _mediaSize(item).height,
-                      child: Transform.scale(
-                        alignment: Alignment.topLeft,
-                        scale: camera.zoom,
-                        child: _BoardMediaSticker(
-                        item: item,
-                        width: _mediaSize(item).width,
-                        height: _mediaSize(item).height,
-                        selected: _selectedEndpoint == 'm:${item.id}',
-                        canEdit: !_connectMode && _canEdit(item.createdBy),
-                        onTap: () => _selectSticker('m:${item.id}'),
-                        onDrag: (delta) => _dragMedia(item, delta),
-                        onDragEnd: () => _finishMedia(item),
-                        loadBytes: () => widget.onLoadMediaBytes(item),
+                )
+              else
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: CustomPaint(
+                      painter: _CorkboardStringsPainter(
+                        links: widget.strings,
+                        anchors: endpoints,
+                        origin: camera.origin,
+                        zoom: camera.zoom,
+                        selectedId: null,
                       ),
-                    ),
                     ),
                   ),
                 ),
@@ -925,6 +905,86 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
       },
     );
   }
+
+  Widget _buildPositionedNote(BoardNote note, InfiniteBoardController camera) => Positioned(
+                  key: ValueKey('note-${note.id}'),
+                  left: camera.worldToScreen(_notePosition(note)).dx,
+                  top: camera.worldToScreen(_notePosition(note)).dy,
+                  child: SizedBox(
+                    width: _noteSize(note).width * camera.zoom,
+                    height: _noteSize(note).height * camera.zoom,
+                    child: OverflowBox(
+                      alignment: Alignment.topLeft,
+                      minWidth: _noteSize(note).width,
+                      maxWidth: _noteSize(note).width,
+                      minHeight: _noteSize(note).height,
+                      maxHeight: _noteSize(note).height,
+                      child: Transform.scale(
+                        alignment: Alignment.topLeft,
+                        scale: camera.zoom,
+                        child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          final url = note.documentUrl;
+                          if (!_connectMode && url != null) {
+                            openTableDocument(context, url);
+                          } else {
+                            _selectSticker('n:${note.id}');
+                          }
+                        },
+                        onLongPress: note.documentUrl != null && !_connectMode
+                            ? () => _selectSticker('n:${note.id}')
+                            : null,
+                        child: WidgetStickyNote(
+                          note: note,
+                          width: _noteSize(note).width,
+                          height: _noteSize(note).height,
+                          selected: _selectedEndpoint == 'n:${note.id}',
+                          showInlineActions: false,
+                          canEdit: !_connectMode && _canEdit(note.createdBy),
+                          canDelete: !_connectMode && _canEdit(note.createdBy),
+                          onDragUpdate: (details) => _dragNote(note, details),
+                          onDragEnd: () => _finishNote(note),
+                          onEdit: () => widget.onEditNote(note),
+                          onDelete: () => widget.onDeleteNote(note),
+                        ),
+                      ),
+                    ),
+                    ),
+                  ),
+                );
+
+  Widget _buildPositionedMedia(BoardMediaItem item, InfiniteBoardController camera) => Positioned(
+                  key: ValueKey('media-${item.id}'),
+                  left: camera.worldToScreen(_mediaPosition(item)).dx,
+                  top: camera.worldToScreen(_mediaPosition(item)).dy,
+                  child: SizedBox(
+                    width: _mediaSize(item).width * camera.zoom,
+                    height: _mediaSize(item).height * camera.zoom,
+                    child: OverflowBox(
+                      alignment: Alignment.topLeft,
+                      minWidth: _mediaSize(item).width,
+                      maxWidth: _mediaSize(item).width,
+                      minHeight: _mediaSize(item).height,
+                      maxHeight: _mediaSize(item).height,
+                      child: Transform.scale(
+                        alignment: Alignment.topLeft,
+                        scale: camera.zoom,
+                        child: _BoardMediaSticker(
+                        item: item,
+                        width: _mediaSize(item).width,
+                        height: _mediaSize(item).height,
+                        selected: _selectedEndpoint == 'm:${item.id}',
+                        canEdit: !_connectMode && _canEdit(item.createdBy),
+                        onTap: () => _selectSticker('m:${item.id}'),
+                        onDrag: (delta) => _dragMedia(item, delta),
+                        onDragEnd: () => _finishMedia(item),
+                        loadBytes: () => widget.onLoadMediaBytes(item),
+                      ),
+                    ),
+                    ),
+                  ),
+                );
 
   Widget _selectionButton({
     required IconData icon,
