@@ -642,6 +642,11 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
           return z != 0 ? z : a.order.compareTo(b.order);
         });
 
+        final behindStrings = widget.strings
+            .where((link) => !link.onTop).toList();
+        final frontStrings = widget.strings
+            .where((link) => link.onTop).toList();
+
         final endpoints = <String, Offset>{};
         for (final note in widget.notes) {
           endpoints['n:${note.id}'] =
@@ -741,54 +746,16 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                   ),
                 ),
               ),
+              // Behind-layer connections are painted first, underneath cards.
+              _buildStringsLayer(behindStrings, endpoints, camera),
               // Shared z-index ordering across notes, documents and images.
               for (final sticker in orderedStickers)
                 if (sticker.note != null)
                   _buildPositionedNote(sticker.note!, camera)
                 else
                   _buildPositionedMedia(sticker.media!, camera),
-              // Paint above ALL stickers, but only hit-test the actual strings.
-              if (!_connectMode)
-                Positioned.fill(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.deferToChild,
-                    onTapUp: (details) {
-                      final link = _CorkboardStringsPainter.findStringAt(
-                        widget.strings, endpoints, camera.origin, camera.zoom,
-                        details.localPosition,
-                      );
-                      if (link != null) {
-                        setState(() {
-                          _selectedStringId = link.id;
-                          _selectedEndpoint = null;
-                        });
-                      }
-                    },
-                    child: CustomPaint(
-                      painter: _CorkboardStringsPainter(
-                        links: widget.strings,
-                        anchors: endpoints,
-                        origin: camera.origin,
-                        zoom: camera.zoom,
-                        selectedId: _selectedStringId,
-                      ),
-                    ),
-                  ),
-                )
-              else
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: CustomPaint(
-                      painter: _CorkboardStringsPainter(
-                        links: widget.strings,
-                        anchors: endpoints,
-                        origin: camera.origin,
-                        zoom: camera.zoom,
-                        selectedId: null,
-                      ),
-                    ),
-                  ),
-                ),
+              // Front-layer strings are painted last, above every sticker.
+              _buildStringsLayer(frontStrings, endpoints, camera),
               // Corner resize handle belongs to the selected sticker and
               // remains touch-friendly at any camera zoom level.
               if (selectedOnScreen && canChangeSelection && !_connectMode)
@@ -1029,6 +996,44 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
           ),
         );
       },
+    );
+  }
+
+  Widget _buildStringsLayer(
+    List<BoardStringConnection> links,
+    Map<String, Offset> endpoints,
+    InfiniteBoardController camera,
+  ) {
+    if (links.isEmpty) return const SizedBox.shrink();
+    final painter = _CorkboardStringsPainter(
+      links: links,
+      anchors: endpoints,
+      origin: camera.origin,
+      zoom: camera.zoom,
+      selectedId: _selectedStringId,
+    );
+    if (_connectMode) {
+      return Positioned.fill(
+        child: IgnorePointer(child: CustomPaint(painter: painter)),
+      );
+    }
+    return Positioned.fill(
+      child: GestureDetector(
+        behavior: HitTestBehavior.deferToChild,
+        onTapUp: (details) {
+          final link = _CorkboardStringsPainter.findStringAt(
+            links, endpoints, camera.origin, camera.zoom,
+            details.localPosition,
+          );
+          if (link != null) {
+            setState(() {
+              _selectedStringId = link.id;
+              _selectedEndpoint = null;
+            });
+          }
+        },
+        child: CustomPaint(painter: painter),
+      ),
     );
   }
 
