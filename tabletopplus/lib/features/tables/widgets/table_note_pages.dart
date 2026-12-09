@@ -37,11 +37,17 @@ class _PageEditorState extends State<_PageEditor> {
     super.initState();
     _title = TextEditingController(text: widget.initial?.title ?? '');
     _body = TextEditingController(text: widget.initial?.body ?? '');
+    _body.addListener(_updateCharacterCount);
+  }
+
+  void _updateCharacterCount() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
     _title.dispose();
+    _body.removeListener(_updateCharacterCount);
     _body.dispose();
     super.dispose();
   }
