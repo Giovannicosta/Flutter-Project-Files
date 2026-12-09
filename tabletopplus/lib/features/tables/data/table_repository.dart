@@ -284,6 +284,7 @@ class TableRepository {
       'y': y,
       'width': 220.0,
       'height': 184.0,
+      'zIndex': 0,
       'createdBy': _uid,
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
@@ -327,6 +328,16 @@ class TableRepository {
       'updatedAt': FieldValue.serverTimestamp(),
     });
   }
+
+  Future<void> setNoteLayer(
+    String tableId,
+    String noteId,
+    int zIndex,
+  ) =>
+      _notes(tableId).doc(noteId).update({
+        'zIndex': zIndex,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
 
   Future<void> deleteNote(String tableId, String noteId) =>
       _notes(tableId).doc(noteId).delete();
