@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -55,14 +56,17 @@ class InfiniteCorkboardCanvas extends StatefulWidget {
     required this.strings,
     required this.onMoveNote,
     required this.onResizeNote,
+    required this.onSetNoteLayer,
     required this.onEditNote,
     required this.onDeleteNote,
     required this.onMoveMedia,
     required this.onResizeMedia,
+    required this.onSetMediaLayer,
     required this.onLoadMediaBytes,
     required this.onDeleteMedia,
     required this.onAddString,
     required this.onDeleteString,
+    required this.onSetStringColor,
   });
 
   final InfiniteBoardController controller;
@@ -73,14 +77,17 @@ class InfiniteCorkboardCanvas extends StatefulWidget {
   final List<BoardStringConnection> strings;
   final Future<void> Function(BoardNote, Offset) onMoveNote;
   final Future<void> Function(BoardNote, Size) onResizeNote;
+  final Future<void> Function(BoardNote, int) onSetNoteLayer;
   final void Function(BoardNote) onEditNote;
   final void Function(BoardNote) onDeleteNote;
   final Future<void> Function(BoardMediaItem, Offset) onMoveMedia;
   final Future<void> Function(BoardMediaItem, Size) onResizeMedia;
+  final Future<void> Function(BoardMediaItem, int) onSetMediaLayer;
   final Future<Uint8List> Function(BoardMediaItem) onLoadMediaBytes;
   final Future<void> Function(BoardMediaItem) onDeleteMedia;
   final Future<void> Function(String, String) onAddString;
   final Future<void> Function(String) onDeleteString;
+  final Future<void> Function(BoardStringConnection, int) onSetStringColor;
 
   @override
   State<InfiniteCorkboardCanvas> createState() => InfiniteCorkboardCanvasState();
@@ -96,6 +103,7 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
   bool _connectMode = false;
   String? _connectFrom;
   String? _selectedEndpoint;
+  String? _selectedStringId;
 
   @override
   void initState() {
@@ -141,6 +149,10 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
         !widget.notes.any((note) => 'n:${note.id}' == _selectedEndpoint) &&
         !widget.media.any((item) => 'm:${item.id}' == _selectedEndpoint)) {
       _selectedEndpoint = null;
+    }
+    if (_selectedStringId != null &&
+        !widget.strings.any((link) => link.id == _selectedStringId)) {
+      _selectedStringId = null;
     }
   }
 
@@ -262,9 +274,11 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
   }
 
   void _clearSelection() {
-    if (_selectedEndpoint == null && !_connectMode) return;
+    if (_selectedEndpoint == null &&
+        _selectedStringId == null && !_connectMode) return;
     setState(() {
       _selectedEndpoint = null;
+      _selectedStringId = null;
       _connectMode = false;
       _connectFrom = null;
     });
@@ -274,7 +288,10 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
     if (_connectMode) {
       _chooseEndpoint(endpoint);
     } else {
-      setState(() => _selectedEndpoint = endpoint);
+      setState(() {
+        _selectedEndpoint = endpoint;
+        _selectedStringId = null;
+      });
     }
   }
 
@@ -285,8 +302,9 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
       _connectMode = true;
       _connectFrom = selected;
       _selectedEndpoint = null;
+      _selectedStringId = null;
     });
-    _snack('Tap another sticker to connect the red string.');
+    _snack('Tap another sticker to connect a string.');
   }
 
   Future<void> _chooseEndpoint(String endpoint) async {
@@ -308,6 +326,121 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
     await _run(() => widget.onAddString(first, endpoint));
   }
 
+  Future<void> _reorderSelectedSticker({required bool bringToFront}) async {
+    final selected = _selectedEndpoint;
+    if (selected == null) return;
+
+    BoardNote? selectedNote;
+    BoardMediaItem? selectedMedia;
+    for (final note in widget.notes) {
+      if ('n:${note.id}' == selected) selectedNote = note;
+    }
+    for (final item in widget.media) {
+      if ('m:${item.id}' == selected) selectedMedia = item;
+    }
+    if (selectedNote == null && selectedMedia == null) return;
+    final creator = selectedNote?.createdBy ?? selectedMedia!.createdBy;
+    if (!_canEdit(creator)) return;
+
+    final allLayers = <int>[
+      for (final note in widget.notes) note.zIndex,
+      for (final item in widget.media) item.zIndex,
+    ];
+    if (allLayers.isEmpty) return;
+    final extreme = bringToFront
+        ? allLayers.reduce(math.max)
+        : allLayers.reduce(math.min);
+    final next = (extreme + (bringToFront ? 1 : -1))
+        .clamp(-1000000000, 1000000000).toInt();
+    if (selectedNote != null) {
+      await _run(() => widget.onSetNoteLayer(selectedNote!, next));
+    } else if (selectedMedia != null) {
+      await _run(() => widget.onSetMediaLayer(selectedMedia!, next));
+    }
+  }
+
+  Future<void> _chooseStringColor(BoardStringConnection link) async {
+    if (!_canEdit(link.createdBy)) return;
+    final color = await showModalBottomSheet<int>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('String color',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 8),
+              const Text('Choose a color for this connection.'),
+              const SizedBox(height: 20),
+              Wrap(
+                spacing: 15,
+                runSpacing: 15,
+                children: [
+                  for (final value in boardStringColors)
+                    InkWell(
+                      key: ValueKey('string-color-$value'),
+                      onTap: () => Navigator.pop(sheetContext, value),
+                      borderRadius: BorderRadius.circular(30),
+                      child: Tooltip(
+                        message: value == link.colorValue ? 'Current color' : 'Set string color',
+                        child: Container(
+                          width: 48,
+                          height: 48,
+                          decoration: BoxDecoration(
+                            color: Color(value),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: value == link.colorValue
+                                  ? const Color(0xFFFFD15C)
+                                  : const Color(0xFFBDB5A7),
+                              width: value == link.colorValue ? 4 : 1,
+                            ),
+                          ),
+                          child: value == link.colorValue
+                              ? const Icon(Icons.check, color: Colors.white)
+                              : null,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (color == null || !mounted || color == link.colorValue) return;
+    await _run(() => widget.onSetStringColor(link, color));
+  }
+
+  Future<void> _deleteSelectedString(BoardStringConnection link) async {
+    if (!_canEdit(link.createdBy)) return;
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Remove connection?'),
+        content: Text('Remove the string from ${_endpointLabel(link.source)} to ${_endpointLabel(link.target)}?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Remove string'),
+          ),
+        ],
+      ),
+    );
+    if (accepted != true || !mounted) return;
+    setState(() => _selectedStringId = null);
+    await _run(() => widget.onDeleteString(link.id));
+  }
+
   Future<void> manageConnections() async {
     await showModalBottomSheet<void>(
       context: context,
@@ -321,16 +454,29 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
               const ListTile(title: Text('No strings yet.')),
             for (final link in widget.strings)
               ListTile(
-                leading: const Icon(Icons.link),
+                leading: Icon(Icons.timeline, color: Color(link.colorValue)),
                 title: Text('${_endpointLabel(link.source)} → ${_endpointLabel(link.target)}'),
                 trailing: _canEdit(link.createdBy)
-                    ? IconButton(
-                        tooltip: 'Remove string',
-                        icon: const Icon(Icons.delete_outline),
-                        onPressed: () async {
-                          Navigator.pop(sheetContext);
-                          await _run(() => widget.onDeleteString(link.id));
-                        },
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: 'Change string color',
+                            icon: const Icon(Icons.palette_outlined),
+                            onPressed: () {
+                              Navigator.pop(sheetContext);
+                              _chooseStringColor(link);
+                            },
+                          ),
+                          IconButton(
+                            tooltip: 'Remove string',
+                            icon: const Icon(Icons.delete_outline),
+                            onPressed: () {
+                              Navigator.pop(sheetContext);
+                              _deleteSelectedString(link);
+                            },
+                          ),
+                        ],
                       )
                     : null,
               ),
@@ -444,6 +590,19 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
               .overlaps(visible);
         }).toList();
 
+        final orderedStickers =
+            <({BoardNote? note, BoardMediaItem? media, int depth, int order})>[
+          for (var i = 0; i < notesOnScreen.length; i++)
+            (note: notesOnScreen[i], media: null,
+             depth: notesOnScreen[i].zIndex, order: i),
+          for (var i = 0; i < mediaOnScreen.length; i++)
+            (note: null, media: mediaOnScreen[i],
+             depth: mediaOnScreen[i].zIndex, order: notesOnScreen.length + i),
+        ]..sort((a, b) {
+          final z = a.depth.compareTo(b.depth);
+          return z != 0 ? z : a.order.compareTo(b.order);
+        });
+
         final endpoints = <String, Offset>{};
         for (final note in widget.notes) {
           endpoints['n:${note.id}'] =
@@ -494,6 +653,19 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
             selectionScreen.dx > -300 &&
             selectionScreen!.dy + selectedHeight > 0;
 
+        BoardStringConnection? selectedString;
+        for (final link in widget.strings) {
+          if (link.id == _selectedStringId) {
+            selectedString = link;
+            break;
+          }
+        }
+        final selectedStringPoint = selectedString == null
+            ? null
+            : _CorkboardStringsPainter.midpoint(
+                selectedString, endpoints, camera.origin, camera.zoom);
+
+
         return Listener(
           onPointerSignal: (signal) {
             if (signal is PointerScrollEvent) {
@@ -532,97 +704,51 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                   ),
                 ),
               ),
-              // Connections are independent from sticker positions: moving
-              // either endpoint immediately redraws its string.
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: CustomPaint(
-                    painter: _CorkboardStringsPainter(
-                      links: widget.strings,
-                      anchors: endpoints,
-                      origin: camera.origin,
-                      zoom: camera.zoom,
-                    ),
-                  ),
-                ),
-              ),
-              for (final note in notesOnScreen)
-                Positioned(
-                  key: ValueKey('note-${note.id}'),
-                  left: camera.worldToScreen(_notePosition(note)).dx,
-                  top: camera.worldToScreen(_notePosition(note)).dy,
-                  child: SizedBox(
-                    width: _noteSize(note).width * camera.zoom,
-                    height: _noteSize(note).height * camera.zoom,
-                    child: OverflowBox(
-                      alignment: Alignment.topLeft,
-                      minWidth: _noteSize(note).width,
-                      maxWidth: _noteSize(note).width,
-                      minHeight: _noteSize(note).height,
-                      maxHeight: _noteSize(note).height,
-                      child: Transform.scale(
-                        alignment: Alignment.topLeft,
-                        scale: camera.zoom,
-                        child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          final url = note.documentUrl;
-                          if (!_connectMode && url != null) {
-                            openTableDocument(context, url);
-                          } else {
-                            _selectSticker('n:${note.id}');
-                          }
-                        },
-                        onLongPress: note.documentUrl != null && !_connectMode
-                            ? () => _selectSticker('n:${note.id}')
-                            : null,
-                        child: WidgetStickyNote(
-                          note: note,
-                          width: _noteSize(note).width,
-                          height: _noteSize(note).height,
-                          selected: _selectedEndpoint == 'n:${note.id}',
-                          showInlineActions: false,
-                          canEdit: !_connectMode && _canEdit(note.createdBy),
-                          canDelete: !_connectMode && _canEdit(note.createdBy),
-                          onDragUpdate: (details) => _dragNote(note, details),
-                          onDragEnd: () => _finishNote(note),
-                          onEdit: () => widget.onEditNote(note),
-                          onDelete: () => widget.onDeleteNote(note),
-                        ),
+              // Shared z-index ordering across notes, documents and images.
+              for (final sticker in orderedStickers)
+                if (sticker.note != null)
+                  _buildPositionedNote(sticker.note!, camera)
+                else
+                  _buildPositionedMedia(sticker.media!, camera),
+              // Paint above ALL stickers, but only hit-test the actual strings.
+              if (!_connectMode)
+                Positioned.fill(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.deferToChild,
+                    onTapUp: (details) {
+                      final link = _CorkboardStringsPainter.findStringAt(
+                        widget.strings, endpoints, camera.origin, camera.zoom,
+                        details.localPosition,
+                      );
+                      if (link != null) {
+                        setState(() {
+                          _selectedStringId = link.id;
+                          _selectedEndpoint = null;
+                        });
+                      }
+                    },
+                    child: CustomPaint(
+                      painter: _CorkboardStringsPainter(
+                        links: widget.strings,
+                        anchors: endpoints,
+                        origin: camera.origin,
+                        zoom: camera.zoom,
+                        selectedId: _selectedStringId,
                       ),
                     ),
-                    ),
                   ),
-                ),
-              for (final item in mediaOnScreen)
-                Positioned(
-                  key: ValueKey('media-${item.id}'),
-                  left: camera.worldToScreen(_mediaPosition(item)).dx,
-                  top: camera.worldToScreen(_mediaPosition(item)).dy,
-                  child: SizedBox(
-                    width: _mediaSize(item).width * camera.zoom,
-                    height: _mediaSize(item).height * camera.zoom,
-                    child: OverflowBox(
-                      alignment: Alignment.topLeft,
-                      minWidth: _mediaSize(item).width,
-                      maxWidth: _mediaSize(item).width,
-                      minHeight: _mediaSize(item).height,
-                      maxHeight: _mediaSize(item).height,
-                      child: Transform.scale(
-                        alignment: Alignment.topLeft,
-                        scale: camera.zoom,
-                        child: _BoardMediaSticker(
-                        item: item,
-                        width: _mediaSize(item).width,
-                        height: _mediaSize(item).height,
-                        selected: _selectedEndpoint == 'm:${item.id}',
-                        canEdit: !_connectMode && _canEdit(item.createdBy),
-                        onTap: () => _selectSticker('m:${item.id}'),
-                        onDrag: (delta) => _dragMedia(item, delta),
-                        onDragEnd: () => _finishMedia(item),
-                        loadBytes: () => widget.onLoadMediaBytes(item),
+                )
+              else
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: CustomPaint(
+                      painter: _CorkboardStringsPainter(
+                        links: widget.strings,
+                        anchors: endpoints,
+                        origin: camera.origin,
+                        zoom: camera.zoom,
+                        selectedId: null,
                       ),
-                    ),
                     ),
                   ),
                 ),
@@ -674,7 +800,7 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                 Positioned(
                   left: selectionScreen!.dx.clamp(
                     8.0,
-                    (view.width - 198).clamp(8.0, double.infinity).toDouble(),
+                    (view.width - 270).clamp(8.0, double.infinity).toDouble(),
                   ).toDouble(),
                   top: (selectionScreen!.dy >= 56
                           ? selectionScreen!.dy - 51
@@ -715,6 +841,20 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                           ),
                           if (canChangeSelection)
                             _selectionButton(
+                              icon: Icons.flip_to_front,
+                              tooltip: 'Bring sticker to front',
+                              onPressed: () =>
+                                  _reorderSelectedSticker(bringToFront: true),
+                            ),
+                          if (canChangeSelection)
+                            _selectionButton(
+                              icon: Icons.flip_to_back,
+                              tooltip: 'Send sticker to back',
+                              onPressed: () =>
+                                  _reorderSelectedSticker(bringToFront: false),
+                            ),
+                          if (canChangeSelection)
+                            _selectionButton(
                               icon: Icons.delete_outline,
                               tooltip: 'Delete sticker',
                               onPressed: () {
@@ -731,6 +871,57 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                           _selectionButton(
                             icon: Icons.close,
                             tooltip: 'Deselect sticker',
+                            onPressed: _clearSelection,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              if (selectedString != null &&
+                  selectedStringPoint != null && !_connectMode)
+                Positioned(
+                  left: selectedStringPoint.dx.clamp(
+                    8.0, (view.width - 184).clamp(8.0, double.infinity),
+                  ).toDouble(),
+                  top: (selectedStringPoint.dy - 60).clamp(
+                    8.0, (view.height - 52).clamp(8.0, double.infinity),
+                  ).toDouble(),
+                  child: Material(
+                    key: const ValueKey('selected-string-actions'),
+                    color: const Color(0xFFFFF8EC),
+                    elevation: 9,
+                    borderRadius: BorderRadius.circular(13),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 18,
+                            height: 18,
+                            margin: const EdgeInsets.symmetric(horizontal: 7),
+                            decoration: BoxDecoration(
+                              color: Color(selectedString.colorValue),
+                              shape: BoxShape.circle,
+                              border: Border.all(color: const Color(0xFFBDAE99)),
+                            ),
+                          ),
+                          if (_canEdit(selectedString.createdBy))
+                            _selectionButton(
+                              icon: Icons.palette_outlined,
+                              tooltip: 'Change string color',
+                              onPressed: () => _chooseStringColor(selectedString!),
+                            ),
+                          if (_canEdit(selectedString.createdBy))
+                            _selectionButton(
+                              icon: Icons.delete_outline,
+                              tooltip: 'Remove connection',
+                              onPressed: () => _deleteSelectedString(selectedString!),
+                            ),
+                          _selectionButton(
+                            icon: Icons.close,
+                            tooltip: 'Deselect connection',
                             onPressed: _clearSelection,
                           ),
                         ],
@@ -792,6 +983,86 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
       },
     );
   }
+
+  Widget _buildPositionedNote(BoardNote note, InfiniteBoardController camera) => Positioned(
+                  key: ValueKey('note-${note.id}'),
+                  left: camera.worldToScreen(_notePosition(note)).dx,
+                  top: camera.worldToScreen(_notePosition(note)).dy,
+                  child: SizedBox(
+                    width: _noteSize(note).width * camera.zoom,
+                    height: _noteSize(note).height * camera.zoom,
+                    child: OverflowBox(
+                      alignment: Alignment.topLeft,
+                      minWidth: _noteSize(note).width,
+                      maxWidth: _noteSize(note).width,
+                      minHeight: _noteSize(note).height,
+                      maxHeight: _noteSize(note).height,
+                      child: Transform.scale(
+                        alignment: Alignment.topLeft,
+                        scale: camera.zoom,
+                        child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          final url = note.documentUrl;
+                          if (!_connectMode && url != null) {
+                            openTableDocument(context, url);
+                          } else {
+                            _selectSticker('n:${note.id}');
+                          }
+                        },
+                        onLongPress: note.documentUrl != null && !_connectMode
+                            ? () => _selectSticker('n:${note.id}')
+                            : null,
+                        child: WidgetStickyNote(
+                          note: note,
+                          width: _noteSize(note).width,
+                          height: _noteSize(note).height,
+                          selected: _selectedEndpoint == 'n:${note.id}',
+                          showInlineActions: false,
+                          canEdit: !_connectMode && _canEdit(note.createdBy),
+                          canDelete: !_connectMode && _canEdit(note.createdBy),
+                          onDragUpdate: (details) => _dragNote(note, details),
+                          onDragEnd: () => _finishNote(note),
+                          onEdit: () => widget.onEditNote(note),
+                          onDelete: () => widget.onDeleteNote(note),
+                        ),
+                      ),
+                    ),
+                    ),
+                  ),
+                );
+
+  Widget _buildPositionedMedia(BoardMediaItem item, InfiniteBoardController camera) => Positioned(
+                  key: ValueKey('media-${item.id}'),
+                  left: camera.worldToScreen(_mediaPosition(item)).dx,
+                  top: camera.worldToScreen(_mediaPosition(item)).dy,
+                  child: SizedBox(
+                    width: _mediaSize(item).width * camera.zoom,
+                    height: _mediaSize(item).height * camera.zoom,
+                    child: OverflowBox(
+                      alignment: Alignment.topLeft,
+                      minWidth: _mediaSize(item).width,
+                      maxWidth: _mediaSize(item).width,
+                      minHeight: _mediaSize(item).height,
+                      maxHeight: _mediaSize(item).height,
+                      child: Transform.scale(
+                        alignment: Alignment.topLeft,
+                        scale: camera.zoom,
+                        child: _BoardMediaSticker(
+                        item: item,
+                        width: _mediaSize(item).width,
+                        height: _mediaSize(item).height,
+                        selected: _selectedEndpoint == 'm:${item.id}',
+                        canEdit: !_connectMode && _canEdit(item.createdBy),
+                        onTap: () => _selectSticker('m:${item.id}'),
+                        onDrag: (delta) => _dragMedia(item, delta),
+                        onDragEnd: () => _finishMedia(item),
+                        loadBytes: () => widget.onLoadMediaBytes(item),
+                      ),
+                    ),
+                    ),
+                  ),
+                );
 
   Widget _selectionButton({
     required IconData icon,
@@ -950,39 +1221,130 @@ class _InfiniteDotsPainter extends CustomPainter {
       other.origin != origin || other.zoom != zoom;
 }
 
+/// Paints on top of every sticker. Hit testing is constrained to visible
+/// curves, allowing taps and drag gestures elsewhere to reach the stickers.
 class _CorkboardStringsPainter extends CustomPainter {
   const _CorkboardStringsPainter({
-    required this.links, required this.anchors,
-    required this.origin, required this.zoom,
+    required this.links,
+    required this.anchors,
+    required this.origin,
+    required this.zoom,
+    required this.selectedId,
   });
 
   final List<BoardStringConnection> links;
   final Map<String, Offset> anchors;
   final Offset origin;
   final double zoom;
+  final String? selectedId;
+
+  static Path? pathFor(
+    BoardStringConnection link,
+    Map<String, Offset> anchors,
+    Offset origin,
+    double zoom,
+  ) {
+    final start = anchors[link.source];
+    final end = anchors[link.target];
+    if (start == null || end == null) return null;
+    final a = (start - origin) * zoom;
+    final b = (end - origin) * zoom;
+    final control = Offset(
+      (a.dx + b.dx) / 2,
+      (a.dy + b.dy) / 2 + (a.dx - b.dx).abs() * .025,
+    );
+    return Path()
+      ..moveTo(a.dx, a.dy)
+      ..quadraticBezierTo(control.dx, control.dy, b.dx, b.dy);
+  }
+
+  static Offset? midpoint(
+    BoardStringConnection link,
+    Map<String, Offset> anchors,
+    Offset origin,
+    double zoom,
+  ) {
+    final path = pathFor(link, anchors, origin, zoom);
+    if (path == null) return null;
+    for (final metric in path.computeMetrics()) {
+      return metric.getTangentForOffset(metric.length / 2)?.position;
+    }
+    return null;
+  }
+
+  static BoardStringConnection? findStringAt(
+    List<BoardStringConnection> links,
+    Map<String, Offset> anchors,
+    Offset origin,
+    double zoom,
+    Offset position,
+  ) {
+    // Last drawn string wins when curves overlap.
+    for (final link in links.reversed) {
+      final path = pathFor(link, anchors, origin, zoom);
+      if (path == null) continue;
+      for (final metric in path.computeMetrics()) {
+        final samples = math.max(14, (metric.length / 8).ceil());
+        Offset? previous;
+        for (var index = 0; index <= samples; index++) {
+          final tangent = metric.getTangentForOffset(
+            metric.length * index / samples,
+          );
+          final current = tangent?.position;
+          if (current == null) continue;
+          if ((current - position).distance <= 13) return link;
+          if (previous != null) {
+            final segment = current - previous;
+            final lengthSquared = segment.distanceSquared;
+            final t = lengthSquared <= 0.0001
+                ? 0.0
+                : ((position - previous).dx * segment.dx +
+                    (position - previous).dy * segment.dy) /
+                    lengthSquared;
+            final projected = previous + segment * t.clamp(0.0, 1.0).toDouble();
+            if ((projected - position).distance <= 13) return link;
+          }
+          previous = current;
+        }
+      }
+    }
+    return null;
+  }
+
+  @override
+  bool? hitTest(Offset position) =>
+      findStringAt(links, anchors, origin, zoom, position) != null;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = const Color(0xFF9C3F33)
-      ..strokeWidth = 2.5
-      ..style = PaintingStyle.stroke;
     for (final link in links) {
-      final start = anchors[link.source];
-      final end = anchors[link.target];
-      if (start == null || end == null) continue;
-      final a = (start - origin) * zoom;
-      final b = (end - origin) * zoom;
-      final mid = Offset((a.dx + b.dx) / 2, (a.dy + b.dy) / 2 + (a.dx - b.dx).abs() * .025);
-      final path = Path()
-        ..moveTo(a.dx, a.dy)
-        ..quadraticBezierTo(mid.dx, mid.dy, b.dx, b.dy);
-      canvas.drawPath(path, paint);
+      final path = pathFor(link, anchors, origin, zoom);
+      if (path == null) continue;
+      final selected = link.id == selectedId;
+      if (selected) {
+        canvas.drawPath(
+          path,
+          Paint()
+            ..color = const Color(0xFFFFF5D9)
+            ..strokeWidth = 8.0
+            ..strokeCap = StrokeCap.round
+            ..style = PaintingStyle.stroke,
+        );
+      }
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = Color(link.colorValue)
+          ..strokeWidth = selected ? 4.5 : 3.0
+          ..strokeCap = StrokeCap.round
+          ..style = PaintingStyle.stroke,
+      );
     }
   }
 
   @override
   bool shouldRepaint(covariant _CorkboardStringsPainter old) =>
       old.links != links || old.anchors != anchors ||
-      old.origin != origin || old.zoom != zoom;
+      old.origin != origin || old.zoom != zoom ||
+      old.selectedId != selectedId;
 }

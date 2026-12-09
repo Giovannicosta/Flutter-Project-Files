@@ -254,7 +254,7 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly([
             'kind', 'contentSource', 'mimeType', 'byteLength',
             'createdBy', 'label', 'pageNumber',
-            'x', 'y', 'width', 'height', 'createdAt'
+            'x', 'y', 'width', 'height', 'zIndex', 'createdAt'
           ])
           && request.resource.data.keys().hasAll([
             'kind', 'contentSource', 'mimeType', 'byteLength',
@@ -287,6 +287,9 @@ service cloud.firestore {
           && request.resource.data.height > 0
           && request.resource.data.width <= 1000
           && request.resource.data.height <= 1000
+          && request.resource.data.get('zIndex', 0) is int
+          && request.resource.data.get('zIndex', 0) >= -1000000000
+          && request.resource.data.get('zIndex', 0) <= 1000000000
           && request.resource.data.createdAt == request.time
           && pairedBlob().createdBy == request.auth.uid
           && pairedBlob().mimeType == request.resource.data.mimeType
@@ -297,7 +300,7 @@ service cloud.firestore {
         allow update: if isMember()
           && canEdit()
           && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['x', 'y', 'width', 'height'])
+             .hasOnly(['x', 'y', 'width', 'height', 'zIndex'])
           && request.resource.data.x is number
           && request.resource.data.y is number
           // Older stickers may not yet have explicit dimensions.
@@ -308,7 +311,12 @@ service cloud.firestore {
                 && request.resource.data.width >= 110
                 && request.resource.data.height >= 100
                 && request.resource.data.width <= 1000
-                && request.resource.data.height <= 1000));
+                && request.resource.data.height <= 1000))
+          && (!request.resource.data.diff(resource.data).affectedKeys()
+                .hasAny(['zIndex'])
+              || (request.resource.data.zIndex is int
+                && request.resource.data.zIndex >= -1000000000
+                && request.resource.data.zIndex <= 1000000000));
         allow delete: if isMember() && canEdit();
       }
 
@@ -372,16 +380,27 @@ service cloud.firestore {
             request.auth.uid in tableData().memberIds;
         }
 
+        function canEdit() {
+          return request.auth.uid == resource.data.createdBy ||
+            request.auth.uid == tableData().ownerId ||
+            request.auth.uid in tableData().get('moderatorIds', []);
+        }
+
+        function validColor(value) {
+          return value is int && value in [4288429875, 4280171103, 4291995194, 4282156380, 4286600613, 4281306548, 4280624421];
+        }
+
         allow read: if isMember();
 
         allow create: if isMember()
           && request.resource.data.keys().hasOnly([
-               'source', 'target', 'createdBy', 'createdAt'
+               'source', 'target', 'createdBy', 'createdAt', 'color'
              ])
           && request.resource.data.keys().hasAll([
                'source', 'target', 'createdBy', 'createdAt'
              ])
           && request.resource.data.createdBy == request.auth.uid
+          && validColor(request.resource.data.get('color', 4288429875))
           && request.resource.data.source is string
           && request.resource.data.target is string
           && request.resource.data.source != request.resource.data.target
@@ -393,13 +412,13 @@ service cloud.firestore {
              )
           && request.resource.data.createdAt == request.time;
 
-        allow update: if false;
+        // Editing may only change the color; endpoints and owner stay fixed.
+        allow update: if isMember() && canEdit()
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['color'])
+          && validColor(request.resource.data.color);
 
-        allow delete: if isMember() && (
-          resource.data.createdBy == request.auth.uid ||
-          request.auth.uid == tableData().ownerId ||
-          request.auth.uid in tableData().get('moderatorIds', [])
-        );
+        allow delete: if isMember() && canEdit();
       }
 
       match /notes/{noteId} {

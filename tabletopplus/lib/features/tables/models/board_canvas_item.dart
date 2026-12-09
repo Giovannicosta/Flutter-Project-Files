@@ -18,6 +18,7 @@ class BoardMediaItem {
     required this.y,
     required this.width,
     required this.height,
+    this.zIndex = 0,
     this.label = '',
     this.pageNumber,
   });
@@ -36,6 +37,7 @@ class BoardMediaItem {
   final double y;
   final double width;
   final double height;
+  final int zIndex;
   final String label;
   final int? pageNumber;
 
@@ -64,6 +66,7 @@ class BoardMediaItem {
       y: (data['y'] as num?)?.toDouble() ?? 0,
       width: (data['width'] as num?)?.toDouble() ?? 240,
       height: (data['height'] as num?)?.toDouble() ?? 200,
+      zIndex: (data['zIndex'] as num?)?.toInt() ?? 0,
       label: data['label'] as String? ?? '',
       pageNumber: (data['pageNumber'] as num?)?.toInt(),
     );
@@ -76,12 +79,14 @@ class BoardStringConnection {
     required this.source,
     required this.target,
     required this.createdBy,
+    this.colorValue = defaultBoardStringColor,
   });
 
   final String id;
   final String source;
   final String target;
   final String createdBy;
+  final int colorValue;
 
   factory BoardStringConnection.fromSnapshot(
       DocumentSnapshot<Map<String, dynamic>> snapshot) {
@@ -91,6 +96,18 @@ class BoardStringConnection {
       source: data['source'] as String? ?? '',
       target: data['target'] as String? ?? '',
       createdBy: data['createdBy'] as String? ?? '',
+      colorValue: (data['color'] as num?)?.toInt() ?? defaultBoardStringColor,
     );
   }
 }
+
+const int defaultBoardStringColor = 0xFF9C3F33;
+const List<int> boardStringColors = [
+  defaultBoardStringColor, // red
+  0xFF1E3A5F, // navy
+  0xFFD2A63A, // gold
+  0xFF3C855C, // green
+  0xFF8055A5, // violet
+  0xFF2F8DB4, // sky blue
+  0xFF252525, // charcoal
+];
