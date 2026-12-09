@@ -67,6 +67,7 @@ class InfiniteCorkboardCanvas extends StatefulWidget {
     required this.onAddString,
     required this.onDeleteString,
     required this.onSetStringColor,
+    required this.onSetStringPlacement,
   });
 
   final InfiniteBoardController controller;
@@ -88,6 +89,7 @@ class InfiniteCorkboardCanvas extends StatefulWidget {
   final Future<void> Function(String, String) onAddString;
   final Future<void> Function(String) onDeleteString;
   final Future<void> Function(BoardStringConnection, int) onSetStringColor;
+  final Future<void> Function(BoardStringConnection, bool) onSetStringPlacement;
 
   @override
   State<InfiniteCorkboardCanvas> createState() => InfiniteCorkboardCanvasState();
@@ -435,6 +437,11 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
     await _run(() => widget.onSetStringColor(link, color));
   }
 
+  Future<void> _toggleStringPlacement(BoardStringConnection link) async {
+    if (!_canEdit(link.createdBy)) return;
+    await _run(() => widget.onSetStringPlacement(link, !link.onTop));
+  }
+
   Future<void> _deleteSelectedString(BoardStringConnection link) async {
     if (!_canEdit(link.createdBy)) return;
     final accepted = await showDialog<bool>(
@@ -474,10 +481,24 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
               ListTile(
                 leading: Icon(Icons.timeline, color: Color(link.colorValue)),
                 title: Text('${_endpointLabel(link.source)} → ${_endpointLabel(link.target)}'),
+                subtitle: Text(link.onTop
+                    ? 'In front of stickers' : 'Behind stickers'),
                 trailing: _canEdit(link.createdBy)
                     ? Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          IconButton(
+                            tooltip: link.onTop
+                                ? 'Send string behind stickers'
+                                : 'Bring string above stickers',
+                            icon: Icon(link.onTop
+                                ? Icons.flip_to_back
+                                : Icons.flip_to_front),
+                            onPressed: () {
+                              Navigator.pop(sheetContext);
+                              _toggleStringPlacement(link);
+                            },
+                          ),
                           IconButton(
                             tooltip: 'Change string color',
                             icon: const Icon(Icons.palette_outlined),
@@ -928,6 +949,17 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                               icon: Icons.palette_outlined,
                               tooltip: 'Change string color',
                               onPressed: () => _chooseStringColor(selectedString!),
+                            ),
+                          if (_canEdit(selectedString.createdBy))
+                            _selectionButton(
+                              icon: selectedString.onTop
+                                  ? Icons.flip_to_back
+                                  : Icons.flip_to_front,
+                              tooltip: selectedString.onTop
+                                  ? 'Send string behind stickers'
+                                  : 'Bring string above stickers',
+                              onPressed: () =>
+                                  _toggleStringPlacement(selectedString!),
                             ),
                           if (_canEdit(selectedString.createdBy))
                             _selectionButton(
