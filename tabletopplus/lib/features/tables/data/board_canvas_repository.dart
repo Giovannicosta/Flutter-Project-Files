@@ -101,6 +101,7 @@ class BoardCanvasRepository {
       'y': y,
       'width': 240.0,
       'height': kind == BoardMediaKind.documentPage ? 300.0 : 200.0,
+      'zIndex': 0,
       'createdAt': FieldValue.serverTimestamp(),
     });
     batch.set(binary, {
@@ -152,6 +153,13 @@ class BoardCanvasRepository {
         'height': height.clamp(100.0, 900.0).toDouble(),
       });
 
+  Future<void> setMediaLayer(
+    String tableId,
+    String id,
+    int zIndex,
+  ) =>
+      media(tableId).doc(id).update({'zIndex': zIndex});
+
   Future<void> removeMedia(String tableId, BoardMediaItem item) async {
     final batch = db.batch();
     batch.delete(media(tableId).doc(item.id));
@@ -172,9 +180,21 @@ class BoardCanvasRepository {
     await strings(tableId).add({
       'source': source,
       'target': target,
+      'color': defaultBoardStringColor,
       'createdBy': uid,
       'createdAt': FieldValue.serverTimestamp(),
     });
+  }
+
+  Future<void> setStringColor(
+    String tableId,
+    String id,
+    int color,
+  ) {
+    if (!boardStringColors.contains(color)) {
+      throw ArgumentError('Choose one of the available string colors.');
+    }
+    return strings(tableId).doc(id).update({'color': color});
   }
 
   Future<void> removeString(String tableId, String id) =>
