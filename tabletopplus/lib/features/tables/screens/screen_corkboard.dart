@@ -674,7 +674,7 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   const Text(
-                                    'Campaign achievements',
+                                    'Your party\'s progress',
                                     style: TextStyle(
                                       color: Colors.white,
                                       fontWeight: FontWeight.w800,
@@ -716,13 +716,18 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
                           ],
                         ),
                         const SizedBox(height: 14),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(20),
-                          child: LinearProgressIndicator(
-                            value: progress,
-                            backgroundColor: const Color(0xFF57708A),
-                            color: const Color(0xFFFFD580),
-                            minHeight: 8,
+                        TweenAnimationBuilder<double>(
+                          tween: Tween<double>(begin: 0, end: progress),
+                          duration: const Duration(milliseconds: 550),
+                          curve: Curves.easeOutCubic,
+                          builder: (context, value, child) => ClipRRect(
+                            borderRadius: BorderRadius.circular(20),
+                            child: LinearProgressIndicator(
+                              value: value,
+                              backgroundColor: const Color(0xFF57708A),
+                              color: const Color(0xFFFFD580),
+                              minHeight: 8,
+                            ),
                           ),
                         ),
                         const SizedBox(height: 10),
