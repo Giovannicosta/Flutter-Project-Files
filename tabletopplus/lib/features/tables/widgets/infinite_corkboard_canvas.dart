@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -55,14 +56,17 @@ class InfiniteCorkboardCanvas extends StatefulWidget {
     required this.strings,
     required this.onMoveNote,
     required this.onResizeNote,
+    required this.onSetNoteLayer,
     required this.onEditNote,
     required this.onDeleteNote,
     required this.onMoveMedia,
     required this.onResizeMedia,
+    required this.onSetMediaLayer,
     required this.onLoadMediaBytes,
     required this.onDeleteMedia,
     required this.onAddString,
     required this.onDeleteString,
+    required this.onSetStringColor,
   });
 
   final InfiniteBoardController controller;
@@ -73,14 +77,17 @@ class InfiniteCorkboardCanvas extends StatefulWidget {
   final List<BoardStringConnection> strings;
   final Future<void> Function(BoardNote, Offset) onMoveNote;
   final Future<void> Function(BoardNote, Size) onResizeNote;
+  final Future<void> Function(BoardNote, int) onSetNoteLayer;
   final void Function(BoardNote) onEditNote;
   final void Function(BoardNote) onDeleteNote;
   final Future<void> Function(BoardMediaItem, Offset) onMoveMedia;
   final Future<void> Function(BoardMediaItem, Size) onResizeMedia;
+  final Future<void> Function(BoardMediaItem, int) onSetMediaLayer;
   final Future<Uint8List> Function(BoardMediaItem) onLoadMediaBytes;
   final Future<void> Function(BoardMediaItem) onDeleteMedia;
   final Future<void> Function(String, String) onAddString;
   final Future<void> Function(String) onDeleteString;
+  final Future<void> Function(BoardStringConnection, int) onSetStringColor;
 
   @override
   State<InfiniteCorkboardCanvas> createState() => InfiniteCorkboardCanvasState();
@@ -96,6 +103,7 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
   bool _connectMode = false;
   String? _connectFrom;
   String? _selectedEndpoint;
+  String? _selectedStringId;
 
   @override
   void initState() {
@@ -141,6 +149,10 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
         !widget.notes.any((note) => 'n:${note.id}' == _selectedEndpoint) &&
         !widget.media.any((item) => 'm:${item.id}' == _selectedEndpoint)) {
       _selectedEndpoint = null;
+    }
+    if (_selectedStringId != null &&
+        !widget.strings.any((link) => link.id == _selectedStringId)) {
+      _selectedStringId = null;
     }
   }
 
@@ -262,9 +274,11 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
   }
 
   void _clearSelection() {
-    if (_selectedEndpoint == null && !_connectMode) return;
+    if (_selectedEndpoint == null &&
+        _selectedStringId == null && !_connectMode) return;
     setState(() {
       _selectedEndpoint = null;
+      _selectedStringId = null;
       _connectMode = false;
       _connectFrom = null;
     });
@@ -274,7 +288,10 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
     if (_connectMode) {
       _chooseEndpoint(endpoint);
     } else {
-      setState(() => _selectedEndpoint = endpoint);
+      setState(() {
+        _selectedEndpoint = endpoint;
+        _selectedStringId = null;
+      });
     }
   }
 
@@ -285,8 +302,9 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
       _connectMode = true;
       _connectFrom = selected;
       _selectedEndpoint = null;
+      _selectedStringId = null;
     });
-    _snack('Tap another sticker to connect the red string.');
+    _snack('Tap another sticker to connect a string.');
   }
 
   Future<void> _chooseEndpoint(String endpoint) async {
@@ -306,6 +324,121 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
       _connectMode = false;
     });
     await _run(() => widget.onAddString(first, endpoint));
+  }
+
+  Future<void> _reorderSelectedSticker({required bool bringToFront}) async {
+    final selected = _selectedEndpoint;
+    if (selected == null) return;
+
+    BoardNote? selectedNote;
+    BoardMediaItem? selectedMedia;
+    for (final note in widget.notes) {
+      if ('n:${note.id}' == selected) selectedNote = note;
+    }
+    for (final item in widget.media) {
+      if ('m:${item.id}' == selected) selectedMedia = item;
+    }
+    if (selectedNote == null && selectedMedia == null) return;
+    final creator = selectedNote?.createdBy ?? selectedMedia!.createdBy;
+    if (!_canEdit(creator)) return;
+
+    final allLayers = <int>[
+      for (final note in widget.notes) note.zIndex,
+      for (final item in widget.media) item.zIndex,
+    ];
+    if (allLayers.isEmpty) return;
+    final extreme = bringToFront
+        ? allLayers.reduce(math.max)
+        : allLayers.reduce(math.min);
+    final next = (extreme + (bringToFront ? 1 : -1))
+        .clamp(-1000000000, 1000000000).toInt();
+    if (selectedNote != null) {
+      await _run(() => widget.onSetNoteLayer(selectedNote!, next));
+    } else if (selectedMedia != null) {
+      await _run(() => widget.onSetMediaLayer(selectedMedia!, next));
+    }
+  }
+
+  Future<void> _chooseStringColor(BoardStringConnection link) async {
+    if (!_canEdit(link.createdBy)) return;
+    final color = await showModalBottomSheet<int>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('String color',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 8),
+              const Text('Choose a color for this connection.'),
+              const SizedBox(height: 20),
+              Wrap(
+                spacing: 15,
+                runSpacing: 15,
+                children: [
+                  for (final value in boardStringColors)
+                    InkWell(
+                      key: ValueKey('string-color-$value'),
+                      onTap: () => Navigator.pop(sheetContext, value),
+                      borderRadius: BorderRadius.circular(30),
+                      child: Tooltip(
+                        message: value == link.colorValue ? 'Current color' : 'Set string color',
+                        child: Container(
+                          width: 48,
+                          height: 48,
+                          decoration: BoxDecoration(
+                            color: Color(value),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: value == link.colorValue
+                                  ? const Color(0xFFFFD15C)
+                                  : const Color(0xFFBDB5A7),
+                              width: value == link.colorValue ? 4 : 1,
+                            ),
+                          ),
+                          child: value == link.colorValue
+                              ? const Icon(Icons.check, color: Colors.white)
+                              : null,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (color == null || !mounted || color == link.colorValue) return;
+    await _run(() => widget.onSetStringColor(link, color));
+  }
+
+  Future<void> _deleteSelectedString(BoardStringConnection link) async {
+    if (!_canEdit(link.createdBy)) return;
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Remove connection?'),
+        content: Text('Remove the string from ${_endpointLabel(link.source)} to ${_endpointLabel(link.target)}?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Remove string'),
+          ),
+        ],
+      ),
+    );
+    if (accepted != true || !mounted) return;
+    setState(() => _selectedStringId = null);
+    await _run(() => widget.onDeleteString(link.id));
   }
 
   Future<void> manageConnections() async {
