@@ -642,6 +642,17 @@ class TableCompendiumState extends ConsumerState<TableCompendium>
                 ],
               ),
             ),
+            if (widget.isOwner)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 0, 16, 3),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Publishing lets players browse and pin. Pins are shared copies and remain on the board if you unpublish later.',
+                    style: TextStyle(fontSize: 11, color: _CompendiumColors.brown),
+                  ),
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 5),
               child: SingleChildScrollView(
@@ -797,7 +808,7 @@ class TableCompendiumState extends ConsumerState<TableCompendium>
             child: Align(
               alignment: Alignment.centerLeft,
               child: Text(
-                'Publishing makes a link visible here; Google Docs sharing permissions must also allow access.',
+                'Publishing reveals the link to players; Google Docs access is separate. Pinned copies remain if a document is unpublished.',
                 style: TextStyle(fontSize: 11, color: _CompendiumColors.brown),
               ),
             ),
