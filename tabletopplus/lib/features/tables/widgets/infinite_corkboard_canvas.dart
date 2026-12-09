@@ -1221,39 +1221,130 @@ class _InfiniteDotsPainter extends CustomPainter {
       other.origin != origin || other.zoom != zoom;
 }
 
+/// Paints on top of every sticker. Hit testing is constrained to visible
+/// curves, allowing taps and drag gestures elsewhere to reach the stickers.
 class _CorkboardStringsPainter extends CustomPainter {
   const _CorkboardStringsPainter({
-    required this.links, required this.anchors,
-    required this.origin, required this.zoom,
+    required this.links,
+    required this.anchors,
+    required this.origin,
+    required this.zoom,
+    required this.selectedId,
   });
 
   final List<BoardStringConnection> links;
   final Map<String, Offset> anchors;
   final Offset origin;
   final double zoom;
+  final String? selectedId;
+
+  static Path? pathFor(
+    BoardStringConnection link,
+    Map<String, Offset> anchors,
+    Offset origin,
+    double zoom,
+  ) {
+    final start = anchors[link.source];
+    final end = anchors[link.target];
+    if (start == null || end == null) return null;
+    final a = (start - origin) * zoom;
+    final b = (end - origin) * zoom;
+    final control = Offset(
+      (a.dx + b.dx) / 2,
+      (a.dy + b.dy) / 2 + (a.dx - b.dx).abs() * .025,
+    );
+    return Path()
+      ..moveTo(a.dx, a.dy)
+      ..quadraticBezierTo(control.dx, control.dy, b.dx, b.dy);
+  }
+
+  static Offset? midpoint(
+    BoardStringConnection link,
+    Map<String, Offset> anchors,
+    Offset origin,
+    double zoom,
+  ) {
+    final path = pathFor(link, anchors, origin, zoom);
+    if (path == null) return null;
+    for (final metric in path.computeMetrics()) {
+      return metric.getTangentForOffset(metric.length / 2)?.position;
+    }
+    return null;
+  }
+
+  static BoardStringConnection? findStringAt(
+    List<BoardStringConnection> links,
+    Map<String, Offset> anchors,
+    Offset origin,
+    double zoom,
+    Offset position,
+  ) {
+    // Last drawn string wins when curves overlap.
+    for (final link in links.reversed) {
+      final path = pathFor(link, anchors, origin, zoom);
+      if (path == null) continue;
+      for (final metric in path.computeMetrics()) {
+        final samples = math.max(14, (metric.length / 8).ceil());
+        Offset? previous;
+        for (var index = 0; index <= samples; index++) {
+          final tangent = metric.getTangentForOffset(
+            metric.length * index / samples,
+          );
+          final current = tangent?.position;
+          if (current == null) continue;
+          if ((current - position).distance <= 13) return link;
+          if (previous != null) {
+            final segment = current - previous;
+            final lengthSquared = segment.distanceSquared;
+            final t = lengthSquared <= 0.0001
+                ? 0.0
+                : ((position - previous).dx * segment.dx +
+                    (position - previous).dy * segment.dy) /
+                    lengthSquared;
+            final projected = previous + segment * t.clamp(0.0, 1.0);
+            if ((projected - position).distance <= 13) return link;
+          }
+          previous = current;
+        }
+      }
+    }
+    return null;
+  }
+
+  @override
+  bool? hitTest(Offset position) =>
+      findStringAt(links, anchors, origin, zoom, position) != null;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = const Color(0xFF9C3F33)
-      ..strokeWidth = 2.5
-      ..style = PaintingStyle.stroke;
     for (final link in links) {
-      final start = anchors[link.source];
-      final end = anchors[link.target];
-      if (start == null || end == null) continue;
-      final a = (start - origin) * zoom;
-      final b = (end - origin) * zoom;
-      final mid = Offset((a.dx + b.dx) / 2, (a.dy + b.dy) / 2 + (a.dx - b.dx).abs() * .025);
-      final path = Path()
-        ..moveTo(a.dx, a.dy)
-        ..quadraticBezierTo(mid.dx, mid.dy, b.dx, b.dy);
-      canvas.drawPath(path, paint);
+      final path = pathFor(link, anchors, origin, zoom);
+      if (path == null) continue;
+      final selected = link.id == selectedId;
+      if (selected) {
+        canvas.drawPath(
+          path,
+          Paint()
+            ..color = const Color(0xFFFFF5D9)
+            ..strokeWidth = 8.0
+            ..strokeCap = StrokeCap.round
+            ..style = PaintingStyle.stroke,
+        );
+      }
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = Color(link.colorValue)
+          ..strokeWidth = selected ? 4.5 : 3.0
+          ..strokeCap = StrokeCap.round
+          ..style = PaintingStyle.stroke,
+      );
     }
   }
 
   @override
   bool shouldRepaint(covariant _CorkboardStringsPainter old) =>
       old.links != links || old.anchors != anchors ||
-      old.origin != origin || old.zoom != zoom;
+      old.origin != origin || old.zoom != zoom ||
+      old.selectedId != selectedId;
 }
