@@ -454,16 +454,29 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
               const ListTile(title: Text('No strings yet.')),
             for (final link in widget.strings)
               ListTile(
-                leading: const Icon(Icons.link),
+                leading: Icon(Icons.timeline, color: Color(link.colorValue)),
                 title: Text('${_endpointLabel(link.source)} → ${_endpointLabel(link.target)}'),
                 trailing: _canEdit(link.createdBy)
-                    ? IconButton(
-                        tooltip: 'Remove string',
-                        icon: const Icon(Icons.delete_outline),
-                        onPressed: () async {
-                          Navigator.pop(sheetContext);
-                          await _run(() => widget.onDeleteString(link.id));
-                        },
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: 'Change string color',
+                            icon: const Icon(Icons.palette_outlined),
+                            onPressed: () {
+                              Navigator.pop(sheetContext);
+                              _chooseStringColor(link);
+                            },
+                          ),
+                          IconButton(
+                            tooltip: 'Remove string',
+                            icon: const Icon(Icons.delete_outline),
+                            onPressed: () {
+                              Navigator.pop(sheetContext);
+                              _deleteSelectedString(link);
+                            },
+                          ),
+                        ],
                       )
                     : null,
               ),
@@ -787,7 +800,7 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                 Positioned(
                   left: selectionScreen!.dx.clamp(
                     8.0,
-                    (view.width - 198).clamp(8.0, double.infinity).toDouble(),
+                    (view.width - 270).clamp(8.0, double.infinity).toDouble(),
                   ).toDouble(),
                   top: (selectionScreen!.dy >= 56
                           ? selectionScreen!.dy - 51
@@ -828,6 +841,20 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                           ),
                           if (canChangeSelection)
                             _selectionButton(
+                              icon: Icons.flip_to_front,
+                              tooltip: 'Bring sticker to front',
+                              onPressed: () =>
+                                  _reorderSelectedSticker(bringToFront: true),
+                            ),
+                          if (canChangeSelection)
+                            _selectionButton(
+                              icon: Icons.flip_to_back,
+                              tooltip: 'Send sticker to back',
+                              onPressed: () =>
+                                  _reorderSelectedSticker(bringToFront: false),
+                            ),
+                          if (canChangeSelection)
+                            _selectionButton(
                               icon: Icons.delete_outline,
                               tooltip: 'Delete sticker',
                               onPressed: () {
@@ -844,6 +871,57 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                           _selectionButton(
                             icon: Icons.close,
                             tooltip: 'Deselect sticker',
+                            onPressed: _clearSelection,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              if (selectedString != null &&
+                  selectedStringPoint != null && !_connectMode)
+                Positioned(
+                  left: selectedStringPoint.dx.clamp(
+                    8.0, (view.width - 184).clamp(8.0, double.infinity),
+                  ).toDouble(),
+                  top: (selectedStringPoint.dy - 60).clamp(
+                    8.0, (view.height - 52).clamp(8.0, double.infinity),
+                  ).toDouble(),
+                  child: Material(
+                    key: const ValueKey('selected-string-actions'),
+                    color: const Color(0xFFFFF8EC),
+                    elevation: 9,
+                    borderRadius: BorderRadius.circular(13),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 18,
+                            height: 18,
+                            margin: const EdgeInsets.symmetric(horizontal: 7),
+                            decoration: BoxDecoration(
+                              color: Color(selectedString.colorValue),
+                              shape: BoxShape.circle,
+                              border: Border.all(color: const Color(0xFFBDAE99)),
+                            ),
+                          ),
+                          if (_canEdit(selectedString.createdBy))
+                            _selectionButton(
+                              icon: Icons.palette_outlined,
+                              tooltip: 'Change string color',
+                              onPressed: () => _chooseStringColor(selectedString!),
+                            ),
+                          if (_canEdit(selectedString.createdBy))
+                            _selectionButton(
+                              icon: Icons.delete_outline,
+                              tooltip: 'Remove connection',
+                              onPressed: () => _deleteSelectedString(selectedString!),
+                            ),
+                          _selectionButton(
+                            icon: Icons.close,
+                            tooltip: 'Deselect connection',
                             onPressed: _clearSelection,
                           ),
                         ],
