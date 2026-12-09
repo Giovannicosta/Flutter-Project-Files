@@ -328,27 +328,85 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (_, _) => const Center(child: Text('Could not load your notes.')),
       data: (items) {
-        final mine = items.where((note) => note.createdBy == uid && note.documentUrl == null).toList();
+        final mine = items.where((note) =>
+            note.createdBy == uid && note.documentUrl == null).toList();
         if (mine.isEmpty) {
-          return const Center(child: Text('No notes yet. Tap + to add a note.'));
+          return const Center(
+            child: Padding(
+              padding: EdgeInsets.all(28),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.sticky_note_2_outlined,
+                      color: Color(0xFF78543B), size: 54),
+                  SizedBox(height: 15),
+                  Text('Your notes belong here',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Color(0xFF172C49),
+                        fontSize: 19,
+                        fontWeight: FontWeight.w800,
+                      )),
+                  SizedBox(height: 7),
+                  Text('Create a sticky note to see its preview and details.',
+                      textAlign: TextAlign.center),
+                ],
+              ),
+            ),
+          );
         }
-        return ListView.builder(
-          key: const PageStorageKey('my-notes'),
-          itemCount: mine.length,
-          itemBuilder: (context, index) {
-            final note = mine[index];
-            return ListTile(
-              title: Text(note.title),
-              subtitle: note.body.isEmpty ? null : Text(note.body, maxLines: 2),
-              trailing: const Icon(Icons.edit_outlined),
-              onTap: () => _editNote(note),
-            );
-          },
+        return ColoredBox(
+          color: const Color(0xFFFFFAED),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(19, 19, 19, 11),
+                child: Row(
+                  children: [
+                    const Icon(Icons.note_alt_rounded,
+                        color: Color(0xFF78543B), size: 26),
+                    const SizedBox(width: 9),
+                    const Expanded(
+                      child: Text(
+                        'Your sticky notes',
+                        style: TextStyle(
+                          color: Color(0xFF172C49),
+                          fontWeight: FontWeight.w800,
+                          fontSize: 19,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      '${mine.length} note${mine.length == 1 ? '' : 's'}',
+                      style: const TextStyle(color: Color(0xFF78543B)),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: GridView.builder(
+                  key: const PageStorageKey('my-notes'),
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 480,
+                    mainAxisExtent: 191,
+                    crossAxisSpacing: 14,
+                    mainAxisSpacing: 14,
+                  ),
+                  itemCount: mine.length,
+                  itemBuilder: (context, index) => _NotePreviewCard(
+                    note: mine[index],
+                    onTap: () => _editNote(mine[index]),
+                  ),
+                ),
+              ),
+            ],
+          ),
         );
       },
     );
   }
-
 
   Future<void> _toggleAchievementCompletion(TableAchievement achievement) async {
     setState(() => _openAchievementId = null);
@@ -541,9 +599,15 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
       onMoveNote: (note, position) =>
           ref.read(tableRepositoryProvider).moveNote(
               widget.tableId, note.id, position.dx, position.dy),
+      onResizeNote: (note, size) =>
+          ref.read(tableRepositoryProvider).resizeNote(
+              widget.tableId, note.id, size.width, size.height),
       onEditNote: _editNote,
       onDeleteNote: _deleteNote,
       onMoveMedia: _moveMedia,
+      onResizeMedia: (item, size) =>
+          ref.read(boardCanvasRepositoryProvider).resizeMedia(
+              widget.tableId, item.id, size.width, size.height),
       onLoadMediaBytes: (item) =>
           ref.read(boardCanvasRepositoryProvider)
               .loadMediaBytes(widget.tableId, item),
@@ -556,6 +620,154 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
     );
   }
 
+}
+
+/// A compact preview of the actual sticky note, with readable details.
+class _NotePreviewCard extends StatelessWidget {
+  const _NotePreviewCard({required this.note, required this.onTap});
+
+  final BoardNote note;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final body = note.body.trim();
+    final words = body.isEmpty
+        ? 0
+        : body.split(RegExp(r'\s+')).where((word) => word.isNotEmpty).length;
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: const Color(0xFFE7DAC0)),
+          ),
+          padding: const EdgeInsets.all(13),
+          child: Row(
+            children: [
+              Container(
+                width: 117,
+                decoration: BoxDecoration(
+                  color: Color(note.colorValue),
+                  borderRadius: BorderRadius.circular(8),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x26000000),
+                      blurRadius: 8,
+                      offset: Offset(1, 4),
+                    ),
+                  ],
+                ),
+                padding: const EdgeInsets.fromLTRB(10, 13, 10, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Center(
+                      child: Icon(Icons.push_pin,
+                          color: Color(0xFF78543B), size: 16),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      note.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12,
+                        color: Color(0xFF2C2A25),
+                      ),
+                    ),
+                    const SizedBox(height: 7),
+                    Expanded(
+                      child: Text(
+                        body,
+                        maxLines: 5,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 10,
+                          height: 1.3,
+                          color: Color(0xFF35322D),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(Icons.note_alt_outlined,
+                            color: Color(0xFF78543B), size: 16),
+                        SizedBox(width: 5),
+                        Text(
+                          'STICKY NOTE',
+                          style: TextStyle(
+                            color: Color(0xFF78543B),
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.7,
+                            fontSize: 10,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 9),
+                    Text(
+                      note.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        height: 1.15,
+                        color: Color(0xFF172C49),
+                      ),
+                    ),
+                    const SizedBox(height: 7),
+                    Text(
+                      body.isEmpty ? 'No description yet' : body,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFF736651),
+                        fontSize: 12,
+                      ),
+                    ),
+                    const Spacer(),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '$words words · ${note.width.round()} × ${note.height.round()}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Color(0xFF736651),
+                              fontSize: 10,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        const Icon(Icons.edit_outlined,
+                            color: Color(0xFF172C49), size: 19),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 enum _CorkboardTab {

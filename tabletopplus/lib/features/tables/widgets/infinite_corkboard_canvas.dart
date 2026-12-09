@@ -54,9 +54,11 @@ class InfiniteCorkboardCanvas extends StatefulWidget {
     required this.media,
     required this.strings,
     required this.onMoveNote,
+    required this.onResizeNote,
     required this.onEditNote,
     required this.onDeleteNote,
     required this.onMoveMedia,
+    required this.onResizeMedia,
     required this.onLoadMediaBytes,
     required this.onDeleteMedia,
     required this.onAddString,
@@ -70,9 +72,11 @@ class InfiniteCorkboardCanvas extends StatefulWidget {
   final List<BoardMediaItem> media;
   final List<BoardStringConnection> strings;
   final Future<void> Function(BoardNote, Offset) onMoveNote;
+  final Future<void> Function(BoardNote, Size) onResizeNote;
   final void Function(BoardNote) onEditNote;
   final void Function(BoardNote) onDeleteNote;
   final Future<void> Function(BoardMediaItem, Offset) onMoveMedia;
+  final Future<void> Function(BoardMediaItem, Size) onResizeMedia;
   final Future<Uint8List> Function(BoardMediaItem) onLoadMediaBytes;
   final Future<void> Function(BoardMediaItem) onDeleteMedia;
   final Future<void> Function(String, String) onAddString;
@@ -87,6 +91,8 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
   Offset _gestureWorldFocal = Offset.zero;
   final Map<String, Offset> _pendingNotes = {};
   final Map<String, Offset> _pendingMedia = {};
+  final Map<String, Size> _pendingNoteSizes = {};
+  final Map<String, Size> _pendingMediaSizes = {};
   bool _connectMode = false;
   String? _connectFrom;
   String? _selectedEndpoint;
@@ -110,12 +116,24 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
           (p.dy - note.y).abs() < 0.01) {
         _pendingNotes.remove(note.id);
       }
+      final size = _pendingNoteSizes[note.id];
+      if (size != null &&
+          (size.width - note.width).abs() < 0.01 &&
+          (size.height - note.height).abs() < 0.01) {
+        _pendingNoteSizes.remove(note.id);
+      }
     }
     for (final item in widget.media) {
       final p = _pendingMedia[item.id];
       if (p != null && (p.dx - item.x).abs() < 0.01 &&
           (p.dy - item.y).abs() < 0.01) {
         _pendingMedia.remove(item.id);
+      }
+      final size = _pendingMediaSizes[item.id];
+      if (size != null &&
+          (size.width - item.width).abs() < 0.01 &&
+          (size.height - item.height).abs() < 0.01) {
+        _pendingMediaSizes.remove(item.id);
       }
     }
     // An item removed by another collaborator cannot remain selected.
@@ -158,6 +176,54 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
 
   Offset _notePosition(BoardNote n) => _pendingNotes[n.id] ?? Offset(n.x, n.y);
   Offset _mediaPosition(BoardMediaItem m) => _pendingMedia[m.id] ?? Offset(m.x, m.y);
+  Size _noteSize(BoardNote n) =>
+      _pendingNoteSizes[n.id] ?? Size(n.width, n.height);
+  Size _mediaSize(BoardMediaItem m) =>
+      _pendingMediaSizes[m.id] ?? Size(m.width, m.height);
+
+  void _resizeNote(BoardNote note, DragUpdateDetails details) {
+    final size = _noteSize(note);
+    final delta = details.delta / widget.controller.zoom;
+    setState(() {
+      _pendingNoteSizes[note.id] = Size(
+        (size.width + delta.dx).clamp(160.0, 900.0).toDouble(),
+        (size.height + delta.dy).clamp(140.0, 900.0).toDouble(),
+      );
+    });
+  }
+
+  Future<void> _finishNoteResize(BoardNote note) async {
+    final size = _pendingNoteSizes[note.id];
+    if (size == null) return;
+    try {
+      await widget.onResizeNote(note, size);
+    } catch (error) {
+      if (mounted) setState(() => _pendingNoteSizes.remove(note.id));
+      _snack('Could not resize note: $error');
+    }
+  }
+
+  void _resizeMedia(BoardMediaItem media, DragUpdateDetails details) {
+    final size = _mediaSize(media);
+    final delta = details.delta / widget.controller.zoom;
+    setState(() {
+      _pendingMediaSizes[media.id] = Size(
+        (size.width + delta.dx).clamp(110.0, 900.0).toDouble(),
+        (size.height + delta.dy).clamp(100.0, 900.0).toDouble(),
+      );
+    });
+  }
+
+  Future<void> _finishMediaResize(BoardMediaItem media) async {
+    final size = _pendingMediaSizes[media.id];
+    if (size == null) return;
+    try {
+      await widget.onResizeMedia(media, size);
+    } catch (error) {
+      if (mounted) setState(() => _pendingMediaSizes.remove(media.id));
+      _snack('Could not resize image: $error');
+    }
+  }
 
   void _dragNote(BoardNote note, DragUpdateDetails details) {
     setState(() {
@@ -368,22 +434,26 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
 
         final notesOnScreen = widget.notes.where((note) {
           final p = _notePosition(note);
-          return Rect.fromLTWH(p.dx, p.dy, 220, 184).overlaps(visible);
+          return Rect.fromLTWH(p.dx, p.dy,
+              _noteSize(note).width, _noteSize(note).height).overlaps(visible);
         }).toList();
         final mediaOnScreen = widget.media.where((item) {
           final p = _mediaPosition(item);
-          return Rect.fromLTWH(p.dx, p.dy, item.width, item.height)
+          return Rect.fromLTWH(p.dx, p.dy,
+              _mediaSize(item).width, _mediaSize(item).height)
               .overlaps(visible);
         }).toList();
 
         final endpoints = <String, Offset>{};
         for (final note in widget.notes) {
           endpoints['n:${note.id}'] =
-              _notePosition(note) + const Offset(110, 92);
+              _notePosition(note) + Offset(_noteSize(note).width / 2,
+                  _noteSize(note).height / 2);
         }
         for (final item in widget.media) {
           endpoints['m:${item.id}'] =
-              _mediaPosition(item) + Offset(item.width / 2, item.height / 2);
+              _mediaPosition(item) + Offset(_mediaSize(item).width / 2,
+                  _mediaSize(item).height / 2);
         }
 
         BoardNote? activeNote;
@@ -408,11 +478,13 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
         final selectionScreen = selectionWorld == null
             ? null
             : camera.worldToScreen(selectionWorld);
-        final selectedHeight = activeNote != null
-            ? 184.0 * camera.zoom
+        final selectedSize = activeNote != null
+            ? _noteSize(activeNote)
             : activeMedia != null
-                ? activeMedia.height * camera.zoom
-                : 0.0;
+                ? _mediaSize(activeMedia)
+                : Size.zero;
+        final selectedHeight = selectedSize.height * camera.zoom;
+        final selectedWidth = selectedSize.width * camera.zoom;
         final canChangeSelection = activeNote != null
             ? _canEdit(activeNote.createdBy)
             : activeMedia != null && _canEdit(activeMedia.createdBy);
@@ -480,14 +552,14 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                   left: camera.worldToScreen(_notePosition(note)).dx,
                   top: camera.worldToScreen(_notePosition(note)).dy,
                   child: SizedBox(
-                    width: 220 * camera.zoom,
-                    height: 184 * camera.zoom,
+                    width: _noteSize(note).width * camera.zoom,
+                    height: _noteSize(note).height * camera.zoom,
                     child: OverflowBox(
                       alignment: Alignment.topLeft,
-                      minWidth: 220,
-                      maxWidth: 220,
-                      minHeight: 184,
-                      maxHeight: 184,
+                      minWidth: _noteSize(note).width,
+                      maxWidth: _noteSize(note).width,
+                      minHeight: _noteSize(note).height,
+                      maxHeight: _noteSize(note).height,
                       child: Transform.scale(
                         alignment: Alignment.topLeft,
                         scale: camera.zoom,
@@ -506,6 +578,8 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                             : null,
                         child: WidgetStickyNote(
                           note: note,
+                          width: _noteSize(note).width,
+                          height: _noteSize(note).height,
                           selected: _selectedEndpoint == 'n:${note.id}',
                           showInlineActions: false,
                           canEdit: !_connectMode && _canEdit(note.createdBy),
@@ -526,19 +600,21 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                   left: camera.worldToScreen(_mediaPosition(item)).dx,
                   top: camera.worldToScreen(_mediaPosition(item)).dy,
                   child: SizedBox(
-                    width: item.width * camera.zoom,
-                    height: item.height * camera.zoom,
+                    width: _mediaSize(item).width * camera.zoom,
+                    height: _mediaSize(item).height * camera.zoom,
                     child: OverflowBox(
                       alignment: Alignment.topLeft,
-                      minWidth: item.width,
-                      maxWidth: item.width,
-                      minHeight: item.height,
-                      maxHeight: item.height,
+                      minWidth: _mediaSize(item).width,
+                      maxWidth: _mediaSize(item).width,
+                      minHeight: _mediaSize(item).height,
+                      maxHeight: _mediaSize(item).height,
                       child: Transform.scale(
                         alignment: Alignment.topLeft,
                         scale: camera.zoom,
                         child: _BoardMediaSticker(
                         item: item,
+                        width: _mediaSize(item).width,
+                        height: _mediaSize(item).height,
                         selected: _selectedEndpoint == 'm:${item.id}',
                         canEdit: !_connectMode && _canEdit(item.createdBy),
                         onTap: () => _selectSticker('m:${item.id}'),
@@ -547,6 +623,48 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                         loadBytes: () => widget.onLoadMediaBytes(item),
                       ),
                     ),
+                    ),
+                  ),
+                ),
+              // Corner resize handle belongs to the selected sticker and
+              // remains touch-friendly at any camera zoom level.
+              if (selectedOnScreen && canChangeSelection && !_connectMode)
+                Positioned(
+                  left: (selectionScreen!.dx + selectedWidth - 24)
+                      .clamp(4.0, (view.width - 40).clamp(4.0, double.infinity))
+                      .toDouble(),
+                  top: (selectionScreen!.dy + selectedHeight - 24)
+                      .clamp(4.0, (view.height - 40).clamp(4.0, double.infinity))
+                      .toDouble(),
+                  child: Tooltip(
+                    message: 'Drag to resize sticker',
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onPanUpdate: (details) {
+                        if (activeNote != null) {
+                          _resizeNote(activeNote, details);
+                        } else if (activeMedia != null) {
+                          _resizeMedia(activeMedia, details);
+                        }
+                      },
+                      onPanEnd: (_) {
+                        if (activeNote != null) {
+                          _finishNoteResize(activeNote);
+                        } else if (activeMedia != null) {
+                          _finishMediaResize(activeMedia);
+                        }
+                      },
+                      child: Material(
+                        color: const Color(0xFF172C49),
+                        elevation: 6,
+                        borderRadius: BorderRadius.circular(11),
+                        child: const SizedBox(
+                          width: 40,
+                          height: 40,
+                          child: Icon(Icons.open_in_full,
+                              size: 20, color: Color(0xFFFFF0BD)),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -663,7 +781,7 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                   ),
                   child: Padding(
                     padding: const EdgeInsets.all(6),
-                    child: Text('Pan to explore • Pinch/scroll to zoom • ${(camera.zoom * 100).round()}%',
+                    child: Text('Pan to explore • Select a sticker to resize • Pinch/scroll to zoom • ${(camera.zoom * 100).round()}%',
                         style: Theme.of(context).textTheme.labelSmall),
                   ),
                 ),
@@ -696,6 +814,8 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
 class _BoardMediaSticker extends StatefulWidget {
   const _BoardMediaSticker({
     required this.item,
+    required this.width,
+    required this.height,
     required this.loadBytes,
     required this.canEdit,
     this.selected = false,
@@ -705,6 +825,8 @@ class _BoardMediaSticker extends StatefulWidget {
   });
 
   final BoardMediaItem item;
+  final double width;
+  final double height;
   final Future<Uint8List> Function() loadBytes;
   final bool canEdit;
   final bool selected;
@@ -741,8 +863,8 @@ class _BoardMediaStickerState extends State<_BoardMediaSticker> {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: widget.item.width,
-      height: widget.item.height,
+      width: widget.width,
+      height: widget.height,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
@@ -772,8 +894,8 @@ class _BoardMediaStickerState extends State<_BoardMediaSticker> {
                   }
                   return Image.memory(
                     snapshot.data!,
-                    width: widget.item.width,
-                    height: widget.item.height,
+                    width: widget.width,
+                    height: widget.height,
                     fit: BoxFit.cover,
                     gaplessPlayback: true,
                     filterQuality: FilterQuality.medium,

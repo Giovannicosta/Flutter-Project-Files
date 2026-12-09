@@ -282,6 +282,8 @@ class TableRepository {
       'color': colorValue,
       'x': x,
       'y': y,
+      'width': 220.0,
+      'height': 184.0,
       'createdBy': _uid,
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
@@ -305,9 +307,23 @@ class TableRepository {
   }
 
   Future<void> moveNote(String tableId, String noteId, double x, double y) async {
+    // World coordinates are unbounded on the infinite corkboard.
     await _notes(tableId).doc(noteId).update({
-      'x': x.clamp(0.0, 1760.0).toDouble(),
-      'y': y.clamp(0.0, 1260.0).toDouble(),
+      'x': x,
+      'y': y,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> resizeNote(
+    String tableId,
+    String noteId,
+    double width,
+    double height,
+  ) async {
+    await _notes(tableId).doc(noteId).update({
+      'width': width.clamp(160.0, 900.0).toDouble(),
+      'height': height.clamp(140.0, 900.0).toDouble(),
       'updatedAt': FieldValue.serverTimestamp(),
     });
   }

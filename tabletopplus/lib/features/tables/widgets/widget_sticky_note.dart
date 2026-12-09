@@ -7,6 +7,8 @@ class WidgetStickyNote extends StatelessWidget {
   const WidgetStickyNote({
     super.key,
     required this.note,
+    this.width,
+    this.height,
     required this.onDragUpdate,
     required this.onDragEnd,
     required this.onEdit,
@@ -18,6 +20,8 @@ class WidgetStickyNote extends StatelessWidget {
   });
 
   final BoardNote note;
+  final double? width;
+  final double? height;
   final ValueChanged<DragUpdateDetails> onDragUpdate;
   final VoidCallback onDragEnd;
   final VoidCallback onEdit;
@@ -40,8 +44,8 @@ class WidgetStickyNote extends StatelessWidget {
             : BorderSide.none,
       ),
       child: SizedBox(
-        width: 220,
-        height: 184,
+        width: width ?? note.width,
+        height: height ?? note.height,
         child: Column(
           children: [
             GestureDetector(
@@ -119,8 +123,8 @@ class WidgetStickyNote extends StatelessWidget {
             : const BorderSide(color: Color(0xFFCBD5E1)),
       ),
       child: SizedBox(
-        width: 220,
-        height: 184,
+        width: width ?? note.width,
+        height: height ?? note.height,
         child: Stack(
           children: [
             const Positioned(

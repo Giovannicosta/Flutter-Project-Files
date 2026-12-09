@@ -141,6 +141,17 @@ class BoardCanvasRepository {
   Future<void> moveMedia(String tableId, String id, double x, double y) =>
       media(tableId).doc(id).update({'x': x, 'y': y});
 
+  Future<void> resizeMedia(
+    String tableId,
+    String id,
+    double width,
+    double height,
+  ) =>
+      media(tableId).doc(id).update({
+        'width': width.clamp(110.0, 900.0).toDouble(),
+        'height': height.clamp(100.0, 900.0).toDouble(),
+      });
+
   Future<void> removeMedia(String tableId, BoardMediaItem item) async {
     final batch = db.batch();
     batch.delete(media(tableId).doc(item.id));
