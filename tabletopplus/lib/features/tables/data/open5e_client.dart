@@ -58,6 +58,24 @@ class Open5eEntry {
         .trim();
   }
 
+  static String _namedDetails(dynamic values) {
+    if (values is! List) return '';
+    final lines = <String>[];
+    for (final item in values.take(10)) {
+      if (item is Map) {
+        final name = _plain(item['name']);
+        final text = _plain(item['desc'] ?? item['description'] ?? item['text']);
+        if (name.isNotEmpty || text.isNotEmpty) {
+          lines.add(name.isEmpty ? text : '$name: $text');
+        }
+      } else {
+        final text = _plain(item);
+        if (text.isNotEmpty) lines.add(text);
+      }
+    }
+    return lines.join('\n');
+  }
+
   static Open5eEntry fromJson(CompendiumKind kind, Map<String, dynamic> json) {
     final title = _plain(json['name']);
     final source = _plain(
@@ -93,15 +111,51 @@ class Open5eEntry {
         if (cost.isNotEmpty) summaryParts.add('Cost: $cost');
     }
 
+    final detailParts = <String>[];
     final description = _plain(
       json['desc'] ?? json['description'] ?? json['text'],
     );
+    if (description.isNotEmpty) detailParts.add(description);
+
+    switch (kind) {
+      case CompendiumKind.creature:
+        for (final (label, field) in [
+          ('Traits', 'special_abilities'),
+          ('Traits', 'traits'),
+          ('Actions', 'actions'),
+          ('Reactions', 'reactions'),
+          ('Legendary actions', 'legendary_actions'),
+        ]) {
+          final details = _namedDetails(json[field]);
+          if (details.isNotEmpty) detailParts.add('$label:\n$details');
+        }
+      case CompendiumKind.spell:
+        for (final (label, field) in [
+          ('Range', 'range'),
+          ('Duration', 'duration'),
+          ('Components', 'components'),
+          ('Higher levels', 'higher_level'),
+        ]) {
+          final text = _plain(json[field]);
+          if (text.isNotEmpty) detailParts.add('$label: $text');
+        }
+      case CompendiumKind.item:
+        for (final (label, field) in [
+          ('Properties', 'properties'),
+          ('Damage', 'damage'),
+          ('Weight', 'weight'),
+        ]) {
+          final text = _plain(json[field]);
+          if (text.isNotEmpty) detailParts.add('$label: $text');
+        }
+    }
+
     return Open5eEntry(
       kind: kind,
       key: _plain(json['key']),
       title: title.isNotEmpty ? title : 'Unnamed ${kind.label}',
       summary: summaryParts.join(' • '),
-      details: description,
+      details: detailParts.join('\n\n'),
       source: source.isEmpty ? 'Open5e' : source,
     );
   }
