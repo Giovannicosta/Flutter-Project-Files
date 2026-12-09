@@ -54,7 +54,9 @@ class TableCompendiumState extends ConsumerState<TableCompendium>
   void initState() {
     super.initState();
     _tabs = TabController(length: 3, vsync: this);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _searchOpen5e());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _searchOpen5e();
+    });
   }
 
   @override
@@ -73,6 +75,7 @@ class TableCompendiumState extends ConsumerState<TableCompendium>
   }
 
   Future<void> _searchOpen5e() async {
+    if (!mounted) return;
     final serial = ++_searchSerial;
     setState(() {
       _searching = true;
