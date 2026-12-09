@@ -114,8 +114,8 @@ class ScreenSettings extends ConsumerWidget {
                       childrenPadding: EdgeInsets.fromLTRB(20, 0, 20, 16),
                       children: [
                         Text('Use the Board add menu for images, GIFs and PDF pages. '
-                            'Use Documents to save Google Docs links and pin them '
-                            'to your corkboard.'),
+                            'Open Compendium to search Open5e creatures, spells and items, '
+                            'or pin published DM references and Google Docs to the board.'),
                       ],
                     ),
                     Divider(height: 1),
