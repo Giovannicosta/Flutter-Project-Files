@@ -60,8 +60,8 @@ void main() {
   test('Open5e reports server failures rather than silently losing results', () async {
     final client = MockClient((_) async => http.Response('Unavailable', 503));
     addTearDown(client.close);
-    expect(
-      () => Open5eClient(client).search(CompendiumKind.item),
+    await expectLater(
+      Open5eClient(client).search(CompendiumKind.item),
       throwsA(isA<StateError>()),
     );
   });
