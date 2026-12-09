@@ -339,10 +339,17 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
       return;
     }
     final first = _connectFrom!;
+    final alreadyConnected = widget.strings.any((link) =>
+        (link.source == first && link.target == endpoint) ||
+        (link.source == endpoint && link.target == first));
     setState(() {
       _connectFrom = null;
       _connectMode = false;
     });
+    if (alreadyConnected) {
+      _snack('Those stickers already have a connection.');
+      return;
+    }
     await _run(() => widget.onAddString(first, endpoint));
   }
 
