@@ -100,6 +100,7 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
   final Map<String, Offset> _pendingMedia = {};
   final Map<String, Size> _pendingNoteSizes = {};
   final Map<String, Size> _pendingMediaSizes = {};
+  final Map<String, Offset> _dragScreenPositions = {};
   bool _connectMode = false;
   String? _connectFrom;
   String? _selectedEndpoint;
@@ -237,14 +238,29 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
     }
   }
 
+  void _startDrag(String endpoint, Offset screenPosition) {
+    _dragScreenPositions[endpoint] = screenPosition;
+  }
+
+  Offset _dragDelta(String endpoint, DragUpdateDetails details) {
+    // globalPosition is always physical screen space. Using details.delta
+    // inside Transform.scale caused zoom to be applied a second time.
+    final previous = _dragScreenPositions[endpoint];
+    _dragScreenPositions[endpoint] = details.globalPosition;
+    if (previous == null) return Offset.zero;
+    return (details.globalPosition - previous) / widget.controller.zoom;
+  }
+
   void _dragNote(BoardNote note, DragUpdateDetails details) {
+    final delta = _dragDelta('n:${note.id}', details);
+    if (delta == Offset.zero) return;
     setState(() {
-      _pendingNotes[note.id] =
-          _notePosition(note) + details.delta / widget.controller.zoom;
+      _pendingNotes[note.id] = _notePosition(note) + delta;
     });
   }
 
   Future<void> _finishNote(BoardNote note) async {
+    _dragScreenPositions.remove('n:${note.id}');
     final pos = _pendingNotes[note.id];
     if (pos == null) return;
     try {
@@ -256,13 +272,15 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
   }
 
   void _dragMedia(BoardMediaItem item, DragUpdateDetails details) {
+    final delta = _dragDelta('m:${item.id}', details);
+    if (delta == Offset.zero) return;
     setState(() {
-      _pendingMedia[item.id] =
-          _mediaPosition(item) + details.delta / widget.controller.zoom;
+      _pendingMedia[item.id] = _mediaPosition(item) + delta;
     });
   }
 
   Future<void> _finishMedia(BoardMediaItem item) async {
+    _dragScreenPositions.remove('m:${item.id}');
     final pos = _pendingMedia[item.id];
     if (pos == null) return;
     try {
@@ -606,13 +624,11 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
         final endpoints = <String, Offset>{};
         for (final note in widget.notes) {
           endpoints['n:${note.id}'] =
-              _notePosition(note) + Offset(_noteSize(note).width / 2,
-                  _noteSize(note).height / 2);
+              _notePosition(note) + Offset(_noteSize(note).width / 2, 0);
         }
         for (final item in widget.media) {
           endpoints['m:${item.id}'] =
-              _mediaPosition(item) + Offset(_mediaSize(item).width / 2,
-                  _mediaSize(item).height / 2);
+              _mediaPosition(item) + Offset(_mediaSize(item).width / 2, 0);
         }
 
         BoardNote? activeNote;
@@ -1021,6 +1037,7 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                           showInlineActions: false,
                           canEdit: !_connectMode && _canEdit(note.createdBy),
                           canDelete: !_connectMode && _canEdit(note.createdBy),
+                          onDragStart: (details) => _startDrag('n:${note.id}', details.globalPosition),
                           onDragUpdate: (details) => _dragNote(note, details),
                           onDragEnd: () => _finishNote(note),
                           onEdit: () => widget.onEditNote(note),
@@ -1055,6 +1072,7 @@ class InfiniteCorkboardCanvasState extends State<InfiniteCorkboardCanvas> {
                         selected: _selectedEndpoint == 'm:${item.id}',
                         canEdit: !_connectMode && _canEdit(item.createdBy),
                         onTap: () => _selectSticker('m:${item.id}'),
+                        onDragStart: (details) => _startDrag('m:${item.id}', details.globalPosition),
                         onDrag: (delta) => _dragMedia(item, delta),
                         onDragEnd: () => _finishMedia(item),
                         loadBytes: () => widget.onLoadMediaBytes(item),
@@ -1091,6 +1109,7 @@ class _BoardMediaSticker extends StatefulWidget {
     required this.canEdit,
     this.selected = false,
     required this.onDrag,
+    required this.onDragStart,
     required this.onDragEnd,
     required this.onTap,
   });
@@ -1102,6 +1121,7 @@ class _BoardMediaSticker extends StatefulWidget {
   final bool canEdit;
   final bool selected;
   final ValueChanged<DragUpdateDetails> onDrag;
+  final ValueChanged<DragStartDetails> onDragStart;
   final VoidCallback onDragEnd;
   final VoidCallback onTap;
 
@@ -1139,6 +1159,7 @@ class _BoardMediaStickerState extends State<_BoardMediaSticker> {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
+        onPanStart: widget.canEdit ? widget.onDragStart : null,
         onPanUpdate: widget.canEdit ? widget.onDrag : null,
         onPanEnd: widget.canEdit ? (_) => widget.onDragEnd() : null,
         child: Stack(
