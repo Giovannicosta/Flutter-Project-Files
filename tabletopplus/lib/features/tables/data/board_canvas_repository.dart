@@ -177,14 +177,49 @@ class BoardCanvasRepository {
     if (source == target || source.isEmpty || target.isEmpty) {
       throw ArgumentError('Select two different stickers.');
     }
-    await strings(tableId).add({
-      'source': source,
-      'target': target,
-      'color': defaultBoardStringColor,
-      'createdBy': uid,
-      'createdAt': FieldValue.serverTimestamp(),
+
+    // Treat A-B and B-A as the same connection. The deterministic ID also
+    // prevents two users from creating duplicate new connections concurrently.
+    final ends = [source, target]..sort();
+    final deterministicId =
+        'pair_${ends[0].replaceAll(':', '_')}_${ends[1].replaceAll(':', '_')}';
+    final collection = strings(tableId);
+
+    // Legacy strings used random document IDs: check those as well so an old
+    // connection does not permit endless duplicates.
+    final existing = await collection.get();
+    if (existing.docs.any((doc) {
+      final a = doc.data()['source'];
+      final b = doc.data()['target'];
+      return (a == source && b == target) ||
+          (a == target && b == source);
+    })) {
+      throw StateError('These stickers are already connected.');
+    }
+
+    final document = collection.doc(deterministicId);
+    await db.runTransaction((tx) async {
+      final current = await tx.get(document);
+      if (current.exists) {
+        throw StateError('These stickers are already connected.');
+      }
+      tx.set(document, {
+        'source': source,
+        'target': target,
+        'color': defaultBoardStringColor,
+        'onTop': true,
+        'createdBy': uid,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
     });
   }
+
+  Future<void> setStringPlacement(
+    String tableId,
+    String id, {
+    required bool onTop,
+  }) =>
+      strings(tableId).doc(id).update({'onTop': onTop});
 
   Future<void> setStringColor(
     String tableId,
