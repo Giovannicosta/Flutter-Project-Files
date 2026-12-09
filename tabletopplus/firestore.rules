@@ -235,25 +235,82 @@ service cloud.firestore {
         allow delete: if isMember() && canEdit();
       }
 
-      match /documentLinks/{linkId} {
-        allow read: if achievementTableMember();
-        allow create: if achievementTableMember()
-          && request.resource.data.keys().hasOnly(['title', 'url', 'createdBy', 'createdAt'])
+      // DM library: only the owner can author, edit, publish, and delete.
+      // Players may query ONLY entries explicitly marked visible.
+      match /compendiumEntries/{entryId} {
+        function isMember() {
+          return achievementTableMember();
+        }
+        function isOwner() {
+          return achievementTableOwner();
+        }
+        function validEntry(data) {
+          return data.kind in ['creature', 'spell', 'item']
+            && data.title is string
+            && data.title.size() > 0
+            && data.title.size() <= 80
+            && data.summary is string
+            && data.summary.size() <= 160
+            && data.details is string
+            && data.details.size() <= 6000
+            && data.visibleToPlayers is bool;
+        }
+
+        allow get, list: if isOwner()
+          || (isMember() && resource.data.visibleToPlayers == true);
+        allow create: if isOwner()
+          && request.resource.data.keys().hasOnly([
+            'kind', 'title', 'summary', 'details', 'visibleToPlayers',
+            'createdBy', 'createdAt', 'updatedAt'
+          ])
+          && request.resource.data.keys().hasAll([
+            'kind', 'title', 'summary', 'details', 'visibleToPlayers',
+            'createdBy', 'createdAt', 'updatedAt'
+          ])
           && request.resource.data.createdBy == request.auth.uid
           && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time
+          && validEntry(request.resource.data);
+
+        allow update: if isOwner()
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly([
+                'kind', 'title', 'summary', 'details', 'visibleToPlayers',
+                'updatedAt'
+              ])
+          && request.resource.data.updatedAt == request.time
+          && validEntry(request.resource.data);
+        allow delete: if isOwner();
+      }
+
+      // Google Docs references also belong to the DM.
+      // Old links without visibleToPlayers remain hidden until published.
+      match /documentLinks/{linkId} {
+        allow get, list: if achievementTableOwner()
+          || (achievementTableMember()
+            && resource.data.get('visibleToPlayers', false) == true);
+
+        allow create: if achievementTableOwner()
+          && request.resource.data.keys().hasOnly([
+            'title', 'url', 'createdBy', 'createdAt', 'visibleToPlayers'
+          ])
+          && request.resource.data.keys().hasAll([
+            'title', 'url', 'createdBy', 'createdAt', 'visibleToPlayers'
+          ])
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.visibleToPlayers is bool
           && request.resource.data.title is string
           && request.resource.data.title.size() <= 100
           && request.resource.data.url is string
           && request.resource.data.url.size() <= 4096
           && request.resource.data.url.matches('https://docs[.]google[.]com/document/(u/[0-9]+/)?d/[A-Za-z0-9_-]+([/?#][^[:space:]]*)?');
 
-        allow delete: if achievementTableMember() && (
-          resource.data.createdBy == request.auth.uid
-          || achievementTableOwner()
-          || request.auth.uid in get(
-               /databases/$(database)/documents/tables/$(tableId)
-             ).data.get('moderatorIds', [])
-        );
+        allow update: if achievementTableOwner()
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['visibleToPlayers'])
+          && request.resource.data.visibleToPlayers is bool;
+        allow delete: if achievementTableOwner();
       }
 
       match /achievements/{achievementId} {

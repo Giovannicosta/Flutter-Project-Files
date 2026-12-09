@@ -39,11 +39,13 @@ class SavedDocumentLink {
     required this.title,
     required this.url,
     required this.createdBy,
+    required this.visibleToPlayers,
   });
   final String id;
   final String title;
   final String url;
   final String createdBy;
+  final bool visibleToPlayers;
 }
 
 final tablePagesProvider =
@@ -55,6 +57,15 @@ final tablePagesProvider =
 final tableDocumentsProvider =
     StreamProvider.autoDispose.family<List<SavedDocumentLink>, String>((ref, tableId) {
   return ref.watch(tableRepositoryProvider).watchDocumentLinks(tableId);
+});
+
+final compendiumDocumentsProvider =
+    StreamProvider.autoDispose.family<List<SavedDocumentLink>,
+        ({String tableId, bool isOwner})>((ref, scope) {
+  return ref.watch(tableRepositoryProvider).watchDocumentLinks(
+        scope.tableId,
+        includePrivate: scope.isOwner,
+      );
 });
 
 class TableRepository {
@@ -71,24 +82,49 @@ class TableRepository {
 
   CollectionReference<Map<String, dynamic>> get _tables => _db.collection('tables');
 
-  Stream<List<SavedDocumentLink>> watchDocumentLinks(String tableId) =>
-      _tables.doc(tableId).collection('documentLinks')
-          .orderBy('createdAt', descending: true).snapshots()
-          .map((snapshot) => snapshot.docs.map((doc) => SavedDocumentLink(
-            id: doc.id,
-            title: doc.data()['title'] as String? ?? '',
-            url: doc.data()['url'] as String? ?? '',
-            createdBy: doc.data()['createdBy'] as String? ?? '',
-          )).toList());
+  Stream<List<SavedDocumentLink>> watchDocumentLinks(
+    String tableId, {
+    bool includePrivate = false,
+  }) {
+    final collection = _tables.doc(tableId).collection('documentLinks');
+    final query = includePrivate
+        ? collection
+        : collection.where('visibleToPlayers', isEqualTo: true);
+    return query.snapshots().map((snapshot) {
+      final links = snapshot.docs.map((doc) => SavedDocumentLink(
+        id: doc.id,
+        title: doc.data()['title'] as String? ?? '',
+        url: doc.data()['url'] as String? ?? '',
+        createdBy: doc.data()['createdBy'] as String? ?? '',
+        visibleToPlayers: doc.data()['visibleToPlayers'] == true,
+      )).toList();
+      links.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+      return links;
+    });
+  }
 
-  Future<void> addDocumentLink(String tableId, DocumentLink document) async {
+  Future<void> addDocumentLink(
+    String tableId,
+    DocumentLink document, {
+    bool visibleToPlayers = false,
+  }) async {
     await _tables.doc(tableId).collection('documentLinks').add({
       'title': document.title,
       'url': document.url,
+      'visibleToPlayers': visibleToPlayers,
       'createdBy': _uid,
       'createdAt': FieldValue.serverTimestamp(),
     });
   }
+
+  Future<void> setDocumentVisibility(
+    String tableId,
+    String linkId, {
+    required bool visibleToPlayers,
+  }) =>
+      _tables.doc(tableId).collection('documentLinks').doc(linkId).update({
+        'visibleToPlayers': visibleToPlayers,
+      });
 
   Future<void> deleteDocumentLink(String tableId, String linkId) =>
       _tables.doc(tableId).collection('documentLinks').doc(linkId).delete();
@@ -349,6 +385,7 @@ class TableRepository {
     required double x,
     required double y,
     String? documentUrl,
+    int zIndex = 0,
   }) async {
     _validateNote(title, body, colorValue);
     await _notes(tableId).add({
@@ -360,7 +397,7 @@ class TableRepository {
       'y': y,
       'width': 220.0,
       'height': 184.0,
-      'zIndex': 0,
+      'zIndex': zIndex,
       'createdBy': _uid,
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
