@@ -729,6 +729,9 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
       onSetStringColor: (link, color) =>
           ref.read(boardCanvasRepositoryProvider).setStringColor(
               widget.tableId, link.id, color),
+      onSetStringPlacement: (link, onTop) =>
+          ref.read(boardCanvasRepositoryProvider).setStringPlacement(
+              widget.tableId, link.id, onTop: onTop),
     );
   }
 
