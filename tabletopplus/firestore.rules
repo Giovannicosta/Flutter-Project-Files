@@ -128,6 +128,33 @@ service cloud.firestore {
       allow delete: if false;
 
 
+      // A single lightweight image for each table's lobby card.
+      // Members may view it; only the owner may change or remove it.
+      match /branding/{assetId} {
+        function tableInfo() {
+          return get(/databases/$(database)/documents/tables/$(tableId)).data;
+        }
+        function isMember() {
+          return request.auth != null &&
+              request.auth.uid in tableInfo().memberIds;
+        }
+        function isOwner() {
+          return request.auth != null &&
+              request.auth.uid == tableInfo().ownerId;
+        }
+
+        allow get: if assetId == 'icon' && isMember();
+        allow list: if false;
+        allow create, update: if assetId == 'icon' && isOwner()
+          && request.resource.data.keys().hasOnly(['bytes', 'updatedAt'])
+          && request.resource.data.keys().hasAll(['bytes', 'updatedAt'])
+          && request.resource.data.bytes is bytes
+          && request.resource.data.bytes.size() > 0
+          && request.resource.data.bytes.size() <= 102400
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if assetId == 'icon' && isOwner();
+      }
+
       // Shared achievements: any member may create; only the table owner
       // may complete or delete. Personal achievements belong to one member.
       function achievementTableMember() {
@@ -270,9 +297,15 @@ service cloud.firestore {
         allow update: if isMember()
           && canEdit()
           && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['x', 'y'])
+             .hasOnly(['x', 'y', 'width', 'height'])
           && request.resource.data.x is number
-          && request.resource.data.y is number;
+          && request.resource.data.y is number
+          && request.resource.data.width is number
+          && request.resource.data.height is number
+          && request.resource.data.width >= 110
+          && request.resource.data.height >= 100
+          && request.resource.data.width <= 900
+          && request.resource.data.height <= 900;
         allow delete: if isMember() && canEdit();
       }
 
