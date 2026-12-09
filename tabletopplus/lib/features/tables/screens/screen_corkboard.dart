@@ -48,6 +48,7 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
   _CorkboardTab _selectedTab = _CorkboardTab.board;
   bool _showPages = false;
   String? _openAchievementId;
+  _AchievementViewFilter _achievementFilter = _AchievementViewFilter.all;
   bool _adding = false;
 
   @override
@@ -605,37 +606,289 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
     }
   }
 
+  /// A scrollable milestone dashboard: the hero and filters collapse out of
+  /// view as the member browses, leaving the whole tab for achievement cards.
   Widget _buildAchievements({required bool canManage}) {
     final achievements = ref.watch(tableAchievementsProvider(widget.tableId));
     return achievements.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (_, _) => const Center(child: Text('Could not load achievements.')),
       data: (items) {
-        if (items.isEmpty) {
-          return const Center(child: Text('No achievements yet. Tap + to add one.'));
-        }
-        return ListView.builder(
-          key: const PageStorageKey('achievements'),
-          itemCount: items.length,
-          itemBuilder: (context, index) {
-            final item = items[index];
-            return AchievementTile(
-              key: ValueKey(item.id),
-              achievement: item,
-              actionsOpen: canManage && _openAchievementId == item.id,
-              onActionsChanged: canManage
-                  ? (open) => setState(
-                      () => _openAchievementId = open ? item.id : null,
-                    )
-                  : null,
-              onToggleCompletion: canManage
-                  ? () => _toggleAchievementCompletion(item)
-                  : null,
-              onDelete: canManage ? () => _deleteAchievement(item) : null,
-            );
-          },
+        final completed = items.where((item) => item.completed).toList();
+        final locked = items.where((item) => !item.completed).toList();
+        final total = items.length;
+        final progress = total == 0 ? 0.0 : completed.length / total;
+        final visible = switch (_achievementFilter) {
+          _AchievementViewFilter.all => [...locked, ...completed],
+          _AchievementViewFilter.locked => locked,
+          _AchievementViewFilter.unlocked => completed,
+        };
+
+        return ColoredBox(
+          color: const Color(0xFFFFFAED),
+          child: CustomScrollView(
+            key: const PageStorageKey('achievements'),
+            slivers: [
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(13, 13, 13, 4),
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(17, 15, 17, 14),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [
+                          Color(0xFF172C49),
+                          Color(0xFF2C4464),
+                        ],
+                      ),
+                      borderRadius: BorderRadius.circular(19),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x1F172C49),
+                          blurRadius: 11,
+                          offset: Offset(0, 5),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              width: 52,
+                              height: 52,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFFF0BD),
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: const Icon(
+                                Icons.workspace_premium_rounded,
+                                color: Color(0xFF78543B),
+                                size: 30,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Campaign achievements',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 17,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    total == 0
+                                        ? 'Create milestones for your party'
+                                        : completed.length == total
+                                            ? 'Every milestone unlocked!'
+                                            : 'Your party is making progress',
+                                    style: const TextStyle(
+                                      color: Color(0xFFE3DED5),
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0x334B6789),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                '${(progress * 100).round()}%',
+                                style: const TextStyle(
+                                  color: Color(0xFFFFF0BD),
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 17,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(20),
+                          child: LinearProgressIndicator(
+                            value: progress,
+                            backgroundColor: const Color(0xFF57708A),
+                            color: const Color(0xFFFFD580),
+                            minHeight: 8,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Text(
+                              '${completed.length} unlocked',
+                              style: const TextStyle(
+                                color: Color(0xFFFFF0BD),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const Spacer(),
+                            Text(
+                              '${locked.length} remaining',
+                              style: const TextStyle(
+                                color: Color(0xFFEAE9E7),
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 9, 14, 6),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        _achievementFilterChip(
+                          'All ($total)',
+                          _AchievementViewFilter.all,
+                        ),
+                        _achievementFilterChip(
+                          'To unlock (${locked.length})',
+                          _AchievementViewFilter.locked,
+                        ),
+                        _achievementFilterChip(
+                          'Unlocked (${completed.length})',
+                          _AchievementViewFilter.unlocked,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              if (canManage && total > 0)
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(18, 0, 18, 7),
+                    child: Text(
+                      'Swipe a card left or tap its menu to complete or delete.',
+                      style: TextStyle(
+                        color: Color(0xFF736651),
+                        fontSize: 11,
+                      ),
+                    ),
+                  ),
+                ),
+              if (visible.isEmpty)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(26),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.emoji_events_outlined,
+                            color: Color(0xFF78543B),
+                            size: 54,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            total == 0
+                                ? 'Your next achievement awaits'
+                                : 'No achievements in this category',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Color(0xFF172C49),
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(height: 7),
+                          Text(
+                            total == 0
+                                ? 'Use the + button to add a new milestone for the party.'
+                                : 'Choose another filter to see more milestones.',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Color(0xFF736651),
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                )
+              else
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(13, 0, 13, 24),
+                  sliver: SliverList(
+                    delegate: SliverChildBuilderDelegate(
+                      (context, index) {
+                        final item = visible[index];
+                        return AchievementTile(
+                          key: ValueKey(item.id),
+                          achievement: item,
+                          actionsOpen:
+                              canManage && _openAchievementId == item.id,
+                          onActionsChanged: canManage
+                              ? (open) => setState(
+                                  () => _openAchievementId =
+                                      open ? item.id : null,
+                                )
+                              : null,
+                          onToggleCompletion: canManage
+                              ? () => _toggleAchievementCompletion(item)
+                              : null,
+                          onDelete: canManage
+                              ? () => _deleteAchievement(item)
+                              : null,
+                        );
+                      },
+                      childCount: visible.length,
+                    ),
+                  ),
+                ),
+            ],
+          ),
         );
       },
+    );
+  }
+
+  Widget _achievementFilterChip(
+      String label, _AchievementViewFilter filter) {
+    final selected = _achievementFilter == filter;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: ChoiceChip(
+        visualDensity: VisualDensity.compact,
+        label: Text(label),
+        selected: selected,
+        selectedColor: const Color(0xFF172C49),
+        backgroundColor: Colors.white,
+        side: const BorderSide(color: Color(0xFFE6D6BD)),
+        labelStyle: TextStyle(
+          color: selected ? Colors.white : const Color(0xFF172C49),
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+        ),
+        onSelected: (_) => setState(() {
+          _achievementFilter = filter;
+          _openAchievementId = null;
+        }),
+      ),
     );
   }
 
@@ -935,6 +1188,8 @@ class _NotePreviewCard extends StatelessWidget {
     );
   }
 }
+
+enum _AchievementViewFilter { all, locked, unlocked }
 
 enum _CorkboardTab {
   board('Board', Icons.note_alt_outlined, 'Add note'),
