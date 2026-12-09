@@ -602,12 +602,18 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
       onResizeNote: (note, size) =>
           ref.read(tableRepositoryProvider).resizeNote(
               widget.tableId, note.id, size.width, size.height),
+      onSetNoteLayer: (note, zIndex) =>
+          ref.read(tableRepositoryProvider).setNoteLayer(
+              widget.tableId, note.id, zIndex),
       onEditNote: _editNote,
       onDeleteNote: _deleteNote,
       onMoveMedia: _moveMedia,
       onResizeMedia: (item, size) =>
           ref.read(boardCanvasRepositoryProvider).resizeMedia(
               widget.tableId, item.id, size.width, size.height),
+      onSetMediaLayer: (item, zIndex) =>
+          ref.read(boardCanvasRepositoryProvider).setMediaLayer(
+              widget.tableId, item.id, zIndex),
       onLoadMediaBytes: (item) =>
           ref.read(boardCanvasRepositoryProvider)
               .loadMediaBytes(widget.tableId, item),
@@ -617,6 +623,9 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
               tableId: widget.tableId, source: source, target: target),
       onDeleteString: (id) =>
           ref.read(boardCanvasRepositoryProvider).removeString(widget.tableId, id),
+      onSetStringColor: (link, color) =>
+          ref.read(boardCanvasRepositoryProvider).setStringColor(
+              widget.tableId, link.id, color),
     );
   }
 
