@@ -634,7 +634,7 @@ class _NotePreviewCard extends StatelessWidget {
     final body = note.body.trim();
     final words = body.isEmpty
         ? 0
-        : body.split(RegExp(r'\\s+')).where((word) => word.isNotEmpty).length;
+        : body.split(RegExp(r'\s+')).where((word) => word.isNotEmpty).length;
     return Material(
       color: Colors.white,
       borderRadius: BorderRadius.circular(18),
