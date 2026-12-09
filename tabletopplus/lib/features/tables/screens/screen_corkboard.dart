@@ -18,6 +18,7 @@ import '../data/board_canvas_repository.dart';
 import '../models/board_canvas_item.dart';
 import '../widgets/document_page_picker.dart';
 import '../widgets/table_documents.dart';
+import '../widgets/table_compendium.dart';
 import '../widgets/infinite_corkboard_canvas.dart';
 import '../widgets/widget_achievement_tile.dart';
 import '../widgets/table_members_drawer.dart';
@@ -38,6 +39,8 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
   final InfiniteBoardController _camera = InfiniteBoardController();
   final GlobalKey<InfiniteCorkboardCanvasState> _boardKey =
       GlobalKey<InfiniteCorkboardCanvasState>();
+  final GlobalKey<TableCompendiumState> _compendiumKey =
+      GlobalKey<TableCompendiumState>();
   int _noteCount = 0;
   // Avoid retrying a rejected name update on every rebuild. The attempt
   // can run again after the screen is reopened or the profile name changes.
@@ -85,10 +88,9 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
             title: draft.title,
             body: draft.body,
           );
-        case _CorkboardTab.documents:
-          final document = await showDocumentLinkDialog(context);
-          if (document == null || !mounted) return;
-          await ref.read(tableRepositoryProvider).addDocumentLink(widget.tableId, document);
+        case _CorkboardTab.compendium:
+          final compendium = _compendiumKey.currentState;
+          if (compendium != null) await compendium.openCreateMenu();
       }
     } catch (error) {
       _showError(error);
@@ -128,7 +130,7 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
     if (!mounted) return;
     if (links.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Add a Google Doc in the Documents tab first.')),
+        const SnackBar(content: Text('Publish a Google Doc in Compendium first.')),
       );
       return;
     }
@@ -144,6 +146,40 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
       colorValue: noteColorValues[3],
       x: center.dx - 110 + spread,
       y: center.dy - 92 + spread,
+    );
+  }
+
+  Future<void> _pinCompendiumReference({
+    required String title,
+    required String body,
+    String? documentUrl,
+  }) async {
+    final center = _camera.center;
+    final spread = (_noteCount % 5) * 18.0;
+    final trimmedTitle = title.trim();
+    final safeTitle = trimmedTitle.isEmpty
+        ? 'Compendium reference'
+        : trimmedTitle.length > 80
+            ? trimmedTitle.substring(0, 80)
+            : trimmedTitle;
+    final safeBody =
+        body.length > 2000 ? body.substring(0, 2000) : body;
+
+    await ref.read(tableRepositoryProvider).createNote(
+      tableId: widget.tableId,
+      title: safeTitle,
+      body: safeBody,
+      documentUrl: documentUrl,
+      colorValue: documentUrl == null
+          ? noteColorValues.first
+          : noteColorValues[3],
+      x: center.dx - 110 + spread,
+      y: center.dy - 92 + spread,
+    );
+    if (!mounted) return;
+    setState(() => _selectedTab = _CorkboardTab.board);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Pinned to the corkboard.')),
     );
   }
 
@@ -365,10 +401,11 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
             _CorkboardTab.achievements => _buildAchievements(
               canManage: table.isOwner(uid),
             ),
-            _CorkboardTab.documents => TableDocuments(
+            _CorkboardTab.compendium => TableCompendium(
+              key: _compendiumKey,
               tableId: widget.tableId,
-              uid: uid,
-              canManage: table.isOwner(uid) || table.isModerator(uid),
+              isOwner: table.isOwner(uid),
+              onPinReference: _pinCompendiumReference,
             ),
           },
         ],
@@ -380,7 +417,11 @@ class _ScreenCorkboardState extends ConsumerState<ScreenCorkboard> {
             _selectedTab = tab;
             _openAchievementId = null;
           }),
-          onAdd: _adding ? null : _onAdd,
+          onAdd: _adding ||
+                  (_selectedTab == _CorkboardTab.compendium &&
+                      !table.isOwner(uid))
+              ? null
+              : _onAdd,
           onCreateBoardItem: _adding ? null : _createBoardSticker,
         ),
       ),
@@ -889,7 +930,7 @@ enum _CorkboardTab {
   board('Board', Icons.note_alt_outlined, 'Add note'),
   myNotes('My notes', Icons.description_outlined, 'Add note'),
   achievements('Achievements', Icons.workspace_premium_outlined, 'Add achievement'),
-  documents('Documents', Icons.folder_outlined, 'Link a Google Doc');
+  compendium('Compendium', Icons.menu_book_outlined, 'Add reference');
 
   const _CorkboardTab(this.label, this.icon, this.addLabel);
 
@@ -933,7 +974,7 @@ class _CorkboardNavigationBar extends StatefulWidget {
     _BoardStickerOption(
       _BoardStickerType.document, 'Document', Icons.picture_as_pdf_outlined,
     ),
-    _BoardStickerOption(_BoardStickerType.activeDoc, 'Active Doc', Icons.link),
+    _BoardStickerOption(_BoardStickerType.activeDoc, 'DM Doc', Icons.link),
   ];
 
   @override
